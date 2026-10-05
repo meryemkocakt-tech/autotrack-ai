@@ -218,3 +218,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+*.pt
+*.onnx
+*.engine
+datasets/**
+!datasets/.gitkeep
