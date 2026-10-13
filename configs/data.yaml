@@ -1,0 +1,16 @@
+path: datasets/autotrack
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: sign_stop
+  1: sign_left
+  2: sign_right
+  3: sign_speed_limit
+  4: sign_parking
+  5: sign_pedestrian_crossing
+  6: sign_road_work
+  7: light_red
+  8: light_yellow
+  9: light_green
+  10: pedestrian

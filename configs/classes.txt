@@ -1,0 +1,11 @@
+sign_stop
+sign_left
+sign_right
+sign_speed_limit
+sign_parking
+sign_pedestrian_crossing
+sign_road_work
+light_red
+light_yellow
+light_green
+pedestrian
