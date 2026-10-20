@@ -223,3 +223,13 @@ __marimo__/
 *.engine
 datasets/**
 !datasets/.gitkeep
+
+
+# ROS 2
+install/
+log/
+
+# Rosbag recordings (Google Drive'da tutuluyor)
+*.db3
+*.mcap
+rosbag2_*/
