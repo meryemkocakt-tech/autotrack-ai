@@ -17,7 +17,8 @@ Dinledigi kanallar (bkz. docs/interfaces.md):
   /autotrack/detections   vision_msgs/Detection2DArray   (Meryem Betul)
 Yayinladigi kanallar:
   /drive_raw              ackermann_msgs/AckermannDriveStamped  -> Esma'nin hiz sinirlayicisi
-  /autotrack/state        std_msgs/String
+  /autotrack/state        std_msgs/String   (DRIVE, SLOW_DOWN, ...)
+  /autotrack/reasons      std_msgs/String   (kararin sebepleri, "; " ile ayrilmis)
 
 GECICI yazan iki mesaj turu Sevval'le kesinlesince sadece _lane_cb ve
 _obstacle_cb degisecek; geri kalan kod ayni kalir.
@@ -73,6 +74,7 @@ class DecisionNode(Node):
 
         self.drive_pub = self.create_publisher(AckermannDriveStamped, "/drive_raw", 10)
         self.state_pub = self.create_publisher(String, "/autotrack/state", 10)
+        self.reason_pub = self.create_publisher(String, "/autotrack/reasons", 10)
 
         self.last_state = None
         self.create_timer(1.0 / rate, self._tick)
@@ -114,6 +116,7 @@ class DecisionNode(Node):
         cmd = self.core.step(self._now())
 
         self.state_pub.publish(String(data=cmd.state))
+        self.reason_pub.publish(String(data="; ".join(cmd.reasons)))
         if cmd.state != self.last_state:
             self.get_logger().info("%s | %s" % (cmd.state, ", ".join(cmd.reasons)))
             self.last_state = cmd.state
