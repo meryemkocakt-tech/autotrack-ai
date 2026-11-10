@@ -1,7 +1,7 @@
-sign_stop
-sign_pedestrian_crossing
-sign_speed_limit
+light_green
 light_red
 light_yellow
-light_green
 pedestrian
+sign_pedestrian_crossing
+sign_speed_limit
+sign_stop
