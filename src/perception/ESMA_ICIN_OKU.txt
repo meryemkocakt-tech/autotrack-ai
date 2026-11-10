@@ -1,0 +1,40 @@
+AutoTrack AI - Şerit hatası verisi (FR-06 -> FR-07 PID girdisi)
+Hazırlayan: Şevval Boyraz | Kaynak kayıt: rosbag2_2026_10_20-17_37_29 (pist sürüşü, 0-540 s)
+
+DOSYA: serit_hata_verisi.csv  (3005 satır, her satır bir kamera karesi)
+       Açı sütunu radyandır.
+
+SÜTUNLAR
+  zaman_s               Kaydın başından itibaren saniye
+  cizgi_sayisi          2 = iki şerit çizgisi bulundu, 1 = tek çizgi (merkez tahmini), 0 = şerit yok
+  yanal_sapma_m         Aracın şerit merkezine göre yanal sapması (metre). 0 = tam ortada
+                        (+) araç merkezin SAĞINDA  -> sola düzeltmeli
+                        (-) araç merkezin SOLUNDA  -> sağa düzeltmeli
+  aci_hatasi_rad        Şerit yönü ile aracın yönü arasındaki açı (radyan). 0 = şeride paralel
+                        (+) şerit ileride sağa gidiyor -> sağa dönmeli
+                        (-) şerit ileride sola gidiyor -> sola dönmeli
+  serit_piksel          Şerit olarak seçilen piksel sayısı (algılama güveni için kaba ölçü; az ise güvenme)
+  surucu_direksiyon_rad Aynı andaki joystick direksiyon komutu (/ackermann_cmd), karşılaştırma için
+  surucu_hiz_cmd        Aynı andaki hız komutu (m/s)
+  odom_hiz_mps          Odometriden ölçülen hız (m/s)
+
+PID İÇİN ÖNERİ
+  - Hata girdisi:  e = k1 * yanal_sapma_m + k2 * aci_hatasi_rad
+  - cizgi_sayisi == 0 ise PID'yi güncelleme; son komutu koru ve yavaşla (FR-09).
+  - cizgi_sayisi == 1 olan karelerde değerler daha az güvenilir; kazancı düşür ya da filtrele.
+  - Değerler gürültülü: PID'den önce kısa bir filtre (ör. son 3-5 karenin medyanı) önerilir.
+
+ÖZET İSTATİSTİKLER (araç hareket halindeyken, 1526 kare)
+  - Şerit bulma oranı: %77 (iki çizgi veya tek çizgi)
+  - İki çizgili karelerde yanal sapma medyanı: 5,2 cm
+  - Ardışık iki kare arasındaki değişim (titreme): yanal medyan 0,7 cm, açı medyan 1,4 derece (0,024 rad)
+    ama %10'luk dilimde yanal 11 cm, açı 16 derece (0,28 rad) sıçrama var -> filtre şart
+  - İki çizgili hareketli karelerin ~%20'sinde |yanal| > 30 cm (büyük ihtimalle yanlış algılama)
+
+BİLİNEN SINIRLAR
+  - Kamera henüz kalibre edilmedi: metre değerleri şerit genişliği 0,55 m varsayımıyla hesaplandı (yaklaşık).
+  - Açı hatası perspektif nedeniyle şişkin çıkıyor; kuşbakışı dönüşümden sonra düzelecek.
+  - Kayıtta donmalar var (kamera ~12 FPS ama sık sık birkaç saniye veri yok).
+  - Joystick direksiyonu ile hata değerleri arasındaki korelasyon zayıf (en iyi ~0,25, ~0,3 s gecikmeyle).
+    Sürüş şerit takibi amacıyla yapılmadığı için bu beklenen bir durum; doğrulama için
+    şeridi bilerek takip eden yeni bir kayıt gerekli.
