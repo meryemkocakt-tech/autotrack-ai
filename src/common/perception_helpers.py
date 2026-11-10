@@ -57,7 +57,9 @@ def check_lane_result(res) -> Tuple[Optional[tuple], str]:
 
 
 def scan_to_lists(ranges, angle_min: float, angle_increment: float):
-    """LiDAR taramasini (mesafeler_m, acilar_derece) listelerine cevirir. 0 derece = tam on."""
+    """LiDAR taramasini (mesafeler_m, acilar_derece) listelerine cevirir.
+    Acilar LiDAR'in kendi acisidir. Dikkat: bu aracta LiDAR ters takili, aracin onu
+    LiDAR'in 180 derecesi (Sevval'in olcumu). Donusumu Sevval'in fonksiyonu yapar."""
     mesafeler = [float(r) for r in ranges]
     acilar = [math.degrees(angle_min + i * angle_increment) for i in range(len(mesafeler))]
     return mesafeler, acilar
