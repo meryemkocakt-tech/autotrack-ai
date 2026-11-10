@@ -122,6 +122,17 @@ class TestKararDugumu(unittest.TestCase):
         core.on_obstacle(0.06, 3.0, True, False)
         self.assertEqual(core.step(0.06).state, DRIVE)
 
+    def test_11_kavsakta_donuste_direksiyonu_durum_makinesi_verir(self):
+        core = started_core()
+        all_sensors(core, 0.05, lateral=0.10,
+                    dets=[Detection("sign_turn_left", 0.9, cx=900, h=120)])
+        core.step(0.05)
+        all_sensors(core, 0.10, lateral=0.10)
+        core.on_intersection(0.10, True)
+        c = core.step(0.10)
+        self.assertEqual(c.state, "TURN")
+        self.assertAlmostEqual(c.steering, 0.30)        # PID degil, sabit sola donus
+
     @unittest.skipIf(PIDController is None, "Esma'nin PID'i bu dalda yok")
     def test_10_gercek_pid_ile_yon(self):
         core = started_core(PIDController())

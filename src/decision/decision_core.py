@@ -31,6 +31,7 @@ CORE_PARAMS = {
     "LANE_TIMEOUT": 0.5,        # sn: serit mesaji bu kadar gelmezse kayip say
     "OBSTACLE_TIMEOUT": 0.5,    # sn: engel mesaji bu kadar gelmezse dur
     "DETECTION_TIMEOUT": 0.5,   # sn: tespit mesaji bu kadar gelmezse bos say
+    "INTERSECTION_TIMEOUT": 0.5,  # sn: kavsak bilgisi bu kadar eskiyse "kavsak yok" say
     # Sevval'in engel dugumu henuz yok. Arac gelip engel dugumu olmadan
     # denemek gerekirse bu False yapilir (o zaman engel bilgisi yokken durmaz).
     "REQUIRE_OBSTACLE": True,
@@ -67,6 +68,7 @@ class DecisionCore:
         self.lane = None            # (t, lateral_error_m, heading_error_deg, line_count)
         self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
         self.detections = None      # (t, [Detection, ...])
+        self.intersection = None    # (t, bool)  FR-18, Sevval
 
     # ---- kanallardan gelen bilgiler -----------------------------------------
     def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool) -> None:
@@ -91,6 +93,9 @@ class DecisionCore:
         clean = [d for d in detections
                  if _ok(d.score) and _ok(d.cx) and _ok(d.h)]
         self.detections = (t, clean)
+
+    def on_intersection(self, t: float, at_intersection: bool) -> None:
+        self.intersection = (t, bool(at_intersection))
 
     # ---- her adimda karar ---------------------------------------------------
     def step(self, t: float) -> Command:
@@ -118,6 +123,10 @@ class DecisionCore:
         if self.detections is not None and t - self.detections[0] <= p["DETECTION_TIMEOUT"]:
             dets = self.detections[1]
 
+        at_inter = (self.intersection is not None
+                    and t - self.intersection[0] <= p["INTERSECTION_TIMEOUT"]
+                    and self.intersection[1])
+
         decision = self.fsm.update(Inputs(
             t=t,
             manual=self.manual,
@@ -126,6 +135,7 @@ class DecisionCore:
             obstacle_m=obstacle_m,
             obstacle_valid=obstacle_valid,
             side_lane_free=side_free,
+            at_intersection=at_inter,
             detections=dets,
         ))
         self.start_pressed = False
@@ -140,6 +150,12 @@ class DecisionCore:
         if not decision.speed:
             self.pid.reset()
             return Command(decision.state, 0.0, 0.0, True, reasons)
+
+        # Kavsakta donus (FR-18): direksiyonu durum makinesi belirler.
+        if decision.steering_override is not None:
+            self.pid.reset()
+            return Command(decision.state, decision.speed, float(decision.steering_override),
+                           True, reasons)
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
         steering = self.pid.compute(lateral, line_count, t)

@@ -1,5 +1,5 @@
 """
-AutoTrack AI - Hepsini tek komutla baslatma dosyasi (WP7 entegrasyon)
+AutoTrack AI - Hepsini tek komutla baslatma dosyasi (WP7 entegrasyon, NFR-07)
 Sorumlu: Meryem Nur Kocak
 
 Once OpenZeka'nin kendi sistemi (kamera, LiDAR, joystick, oncelik secici, VESC)
@@ -7,11 +7,7 @@ her zamanki gibi acilir. Sonra proje klasorunde:
 
     ros2 launch launch/autotrack.launch.py
 
-Secenekler:
-    max_speed:=0.6            Esma'nin hiz sinirlayicisinin ust siniri (m/s)
-    require_obstacle:=false   Sevval'in engel dugumu olmadan denemek icin
-    lb_button:=4              joystick LB tusunun sirasi
-    start_button:=7           joystick "Basla" tusunun sirasi
+Butun ayarlar configs/autotrack.yaml'dan okunur (NFR-06).
 
 Komut zinciri: karar dugumu -> /drive_raw -> hiz sinirlayici -> /drive
                -> oncelik secici (joystick onde) -> motor
@@ -19,47 +15,46 @@ Komut zinciri: karar dugumu -> /drive_raw -> hiz sinirlayici -> /drive
 
 import os
 
+import yaml
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
-from launch.substitutions import LaunchConfiguration
+from launch.actions import ExecuteProcess
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC = os.path.join(ROOT, "src")
+CONFIG = os.path.join(ROOT, "configs", "autotrack.yaml")
 
 
-def node(script, *params):
-    """Bir python dosyasini ROS parametreleriyle baslatir."""
+def node(script, ros_params=None):
+    """Bir python dosyasini (istenirse ROS parametreleriyle) baslatir."""
     cmd = ["python3", os.path.join(SRC, script)]
-    if params:
+    if ros_params:
         cmd.append("--ros-args")
-        for name in params:
-            cmd += ["-p", [name, ":=", LaunchConfiguration(name)]]
+        for name, value in ros_params.items():
+            cmd += ["-p", "%s:=%s" % (name, value)]
     return ExecuteProcess(cmd=cmd, output="screen")
 
 
 def generate_launch_description():
+    with open(CONFIG) as f:
+        cfg = yaml.safe_load(f)
+    max_speed = float(cfg["speed_limiter"]["max_speed"])
+
     return LaunchDescription([
-        DeclareLaunchArgument("max_speed", default_value="0.6"),
-        DeclareLaunchArgument("require_obstacle", default_value="true"),
-        DeclareLaunchArgument("lb_button", default_value="4"),
-        DeclareLaunchArgument("start_button", default_value="7"),
-
         # Esma (WP1): hiz sinirlayici, /drive_raw -> /drive
-        node("control/speed_limiter_node.py", "max_speed"),
+        node("control/speed_limiter_node.py", {"max_speed": max_speed}),
 
-        # Meryem Nur (WP4): karar dugumu, -> /drive_raw, /autotrack/state, /autotrack/reasons
-        node("decision/decision_node.py", "require_obstacle", "lb_button", "start_button"),
+        # Meryem Nur (WP4): karar dugumu -> /drive_raw, /autotrack/state, /autotrack/reasons
+        node("decision/decision_node.py"),
 
-        # Meryem Nur (WP7, FR-26): telemetri, -> ~/autotrack_logs/run_*.csv
-        node("telemetry/telemetry_node.py", "lb_button"),
+        # Meryem Nur (WP7, FR-26): telemetri -> ~/autotrack_logs/run_*.csv
+        node("telemetry/telemetry_node.py"),
 
-        # Sevval (WP2): serit dugumu -> /lane_error
-        #   Kod GitHub'a gelince bu satir acilacak:
-        # node("perception/serit_algilama.py"),
+        # Sevval (WP2): serit -> /lane_error
+        node("perception/lane_node.py"),
 
-        # Sevval (WP5): engel dugumu -> /autotrack/obstacle
-        # node("perception/obstacle_node.py"),
+        # Sevval (WP5): engel -> /autotrack/obstacle
+        node("perception/obstacle_node.py"),
 
         # Meryem Betul (WP3): taniyici -> /autotrack/detections
-        # node("perception/detector_node.py"),
+        node("perception/detector_node.py"),
     ])

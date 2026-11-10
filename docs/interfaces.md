@@ -1,12 +1,21 @@
-# AutoTrack AI – Arayüz Belgesi (v0.3)
+# AutoTrack AI – Arayüz Belgesi (v0.4)
 
 **Sorumlu:** Meryem Nur Koçak (WP7, NFR-07)  
 **Tarih:** 10 Kasım 2026  
-**Durum:** v0.3. Karar düğümü ve telemetri yazıldı (PR #2). "KARAR BEKLİYOR" yazan yerler hâlâ açık.  
+**Durum:** v0.4. Ayar dosyası, aracı dosyalar ve yeni modlar eklendi (PR #2). "KARAR BEKLİYOR" yazan yerler hâlâ açık.  
 
 Bu belge, araçtaki parçaların birbirine **hangi kanaldan, hangi bilgiyi, hangi birimle** gönderdiğini anlatır. Herkes kodunu bu belgeye göre yazar. Bir kanalın adı veya içeriği değişecekse önce bu belge güncellenir.
 
-## v0.2'den bu yana değişenler
+## v0.3'ten bu yana değişenler
+
+- **Ayar dosyası (NFR-06):** Bütün sayılar `configs/autotrack.yaml`'da (bölüm 7).
+- **Aracı dosyalar (NFR-07):** Şevval için `src/perception/lane_node.py` ve `obstacle_node.py`, Meryem Betül için `src/perception/detector_node.py` (bölüm 8).
+- **Yeni modlar:** `TURN` (FR-18), `PARK` (FR-21), `ROAD_WORK` (FR-24).
+- **Yeni kanal:** `/autotrack/intersection` (kavşak bilgisi, Şevval, 3.10).
+- **Telemetri:** FPS ve gecikme sütunları eklendi (FR-26).
+- **Bağlantı kopsa da çalışan başlatma (NFR-05):** `scripts/start_autotrack.sh` (bölüm 6).
+
+## v0.2 → v0.3 değişenler
 
 - `/lane_error` ve `/autotrack/obstacle` için **geçici mesaj türü** belirlendi: `geometry_msgs/msg/Vector3` (3.1 ve 3.3). Karar düğümü şu an bunu dinliyor. Şevval onaylarsa kalıcı olur.
 - Joystick tuşları belgeye eklendi (3.7).
@@ -161,7 +170,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 - **Gönderen:** Karar düğümü (Meryem Nur)
 - **Dinleyen:** Telemetri, debug ekranı
 - **Mesaj türü:** `std_msgs/msg/String`
-- **İçerik:** `DRIVE`, `SLOW_DOWN`, `STOP`, `AVOID_OBSTACLE`, `MANUAL_OVERRIDE`
+- **İçerik:** `DRIVE`, `SLOW_DOWN`, `STOP`, `AVOID_OBSTACLE`, `MANUAL_OVERRIDE`, `TURN`, `PARK`, `ROAD_WORK`
 - **Ek kanal:** `/autotrack/reasons` (`std_msgs/msg/String`). Kararın sebepleri `; ` ile ayrılmış hâlde, ör. `kirmizi/sari isik; engel yaklasiyor`
 - Saniyede 20 kez yayınlanır.
 
@@ -199,7 +208,14 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 ### 3.9 Telemetri dosyası (FR-26)
 - **Yazan:** Telemetri düğümü (Meryem Nur), `src/telemetry/telemetry_node.py`
 - Her sürüş için `~/autotrack_logs/run_YYYY-MM-DD_HHMMSS.csv`, saniyede 10 satır.
-- Sütunlar: `t_s, state, reasons, manual, speed_cmd, steering_cmd, speed_out, lateral_error_m, line_count, obstacle_m, obstacle_valid, detections, odom_speed_mps`
+- Sütunlar: `t_s, state, reasons, manual, speed_cmd, steering_cmd, speed_out, lateral_error_m, line_count, obstacle_m, obstacle_valid, detections, odom_speed_mps, camera_fps, lane_fps, detections_fps, detection_latency_ms`
+- Gecikme, tanıyıcının mesajına kameranın zaman damgasını koymasıyla ölçülür (aracı dosya bunu yapıyor).
+
+### 3.10 `/autotrack/intersection`: kavşak bilgisi (FR-18)
+- **Gönderen:** Şevval (şerit tarafı) · **Dinleyen:** Karar düğümü
+- **Mesaj türü:** `std_msgs/msg/Bool`. `true` = araç kavşağa geldi.
+- Karar düğümü dönüş levhasını hatırlar (`bekleyen donus: sol`), bu mesaj `true` gelince o yöne döner.
+- **KARAR BEKLİYOR (Şevval):** Kavşağı şerit kodundan anlamak mümkün mü (ör. çizgiler kesiliyor, yatay çizgi var)?
 - Özet: `python3 src/telemetry/telemetry_summary.py <dosya.csv>` her moddaki süreyi ve her duruşun sebebini yazar.
 
 ---
@@ -221,12 +237,12 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | `/lane_error` için geçici Vector3 türü uygun mu? | Şevval |
 | Şevval'in kodunda artı sapmanın anlamı | Şevval |
 | "Başla" tuşu (Start uygun mu?) | Esma |
-| Kavşağa gelindiğini şerit düğümü bildirebilir mi? (FR-18) | Şevval |
 | Engel için geçici Vector3 türü uygun mu, LiDAR filtresinin yeri | Şevval |
+| Kavşağa gelindiğini `/autotrack/intersection` ile bildirebilir misin? (FR-18) | Şevval |
 | Kalan sınıf adları (dönüş, park, yol çalışması) | Meryem Betül |
 | Tanıyıcının Jetson'daki gerçek hızı | Meryem Betül |
 
-Not: Park manevrası (FR-21) SRS'te Meryem Nur'un maddesidir. Park levhasının sınıf adı kesinleşince karar düğümüne eklenecek.
+Not: Dönüş (FR-18), park (FR-21) ve yol çalışması modları karar düğümünde geçici sınıf adlarıyla (`sign_turn_left`, `sign_turn_right`, `sign_parking`, `sign_road_work`) yazıldı. Meryem Betül adları kesinleştirince sadece `state_machine.py`'nin başındaki adlar değişir.
 
 ---
 
@@ -235,9 +251,40 @@ Not: Park manevrası (FR-21) SRS'te Meryem Nur'un maddesidir. Park levhasının 
 Önce OpenZeka'nın kendi sistemi (kamera, LiDAR, joystick, öncelik seçici, motor sürücüsü) her zamanki gibi açılır. Sonra proje klasöründe:
 
 ```
-ros2 launch launch/autotrack.launch.py
+./scripts/start_autotrack.sh      # başlat
+./scripts/stop_autotrack.sh       # durdur
 ```
 
-Bu komut hız sınırlayıcıyı (`max_speed:=0.6`), karar düğümünü ve telemetriyi birlikte açar. Şevval'in ve Meryem Betül'ün düğümleri hazır olunca aynı dosyaya eklenecek (dosyada yerleri ayrıldı).
+Bu betik `launch/autotrack.launch.py`'yi **laptop bağlantısından bağımsız** açar (NFR-05). MobaXterm/SSH koparsa araç sürmeye devam eder; kayıt `~/autotrack_logs/launch_latest.log`'da. Açılanlar: hız sınırlayıcı, karar düğümü, telemetri, şerit, engel, tanıyıcı.
 
-Engel düğümü olmadan denemek için: `ros2 launch launch/autotrack.launch.py require_obstacle:=false`
+Engel düğümü olmadan denemek için: `configs/autotrack.yaml` → `decision_core` → `REQUIRE_OBSTACLE: false`.
+
+---
+
+## 7. Ayar dosyası (NFR-06)
+
+`configs/autotrack.yaml`. Kodun içine sayı yazılmaz, her şey buradan okunur. Bölümler ve sahipleri:
+
+| Bölüm | Kimin | Ne |
+|---|---|---|
+| `topics` | Meryem Nur | Kanal adları |
+| `pid`, `speed_limiter`, `joystick` | Esma | PID sayıları, en yüksek hız, tuş numaraları |
+| `decision`, `decision_core`, `telemetry` | Meryem Nur | Hızlar, eşikler, süreler |
+| `lane`, `obstacle` | Şevval | Kendi ayarların (`cfg["lane"]["..."]`) |
+| `detector` | Meryem Betül | Model yolu, en düşük skor |
+
+Başkasının bölümünü değiştirmeden önce ona sorulur. `python3 src/common/test_config.py` yazım hatalarını yakalar.
+
+---
+
+## 8. Aracı dosyalar (NFR-07)
+
+Her biri birinin kodunu araca bağlar. Sahibinin yapacağı tek şey dosyanın en üstündeki kutuyu doldurmak.
+
+| Dosya | Kimin | Alır | Kızın fonksiyonu döndürür | Gönderir |
+|---|---|---|---|---|
+| `src/perception/lane_node.py` | Şevval | Kamera | `(sapma_m, aci_deg, cizgi_sayisi)` | `/lane_error` |
+| `src/perception/obstacle_node.py` | Şevval | LiDAR | `(on_mesafe_m, gecerli, yan_serit_bos)` | `/autotrack/obstacle` |
+| `src/perception/detector_node.py` | Meryem Betül | Kamera | `[(sinif, skor, cx, cy, w, h), ...]` | `/autotrack/detections` |
+
+Aracı dosya sonucu kontrol eder: bozuk sayı, yanlış birim (ör. piksel gönderilirse uyarır), bilinmeyen sınıf adı. Fonksiyon hata verirse düğüm çökmez, uyarı yazar.

@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""
+AutoTrack AI - Serit dugumu (WP2, FR-06)
+Serit kodu: Sevval Boyraz   |   Araci dosya: Meryem Nur Kocak (NFR-07)
+
+Bu dosya Sevval'in serit kodunu araca baglar:
+    kamera goruntusu -> Sevval'in fonksiyonu -> /lane_error -> karar dugumu
+Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak. Geri kalanina dokunmana gerek yok.
+"""
+
+# =============================================================================
+# SEVVAL: SADECE BU KUTUYU DOLDUR
+#
+# 1) Kendi dosyani (ornek: serit_algilama.py) bu klasore (src/perception) koy.
+# 2) Asagida "from ..." ile baslayan satirin basindaki # isaretini kaldir,
+#    kendi dosya adini ve fonksiyon adini yaz.
+# 3) seridi_hesapla icindeki "return None" satirini sil, onun yerine
+#    "BURAYA KENDI FONKSIYONUNU CAGIR" yazan satirin basindaki # isaretini kaldir.
+#
+# Fonksiyonun bir goruntu alip 3 sey dondurmeli:
+#     yanal_sapma_m   -> METRE. Arti = serit ortasi aracin SAGINDA
+#     aci_hatasi_deg  -> derece
+#     cizgi_sayisi    -> 0, 1 veya 2
+# -----------------------------------------------------------------------------
+
+# from serit_algilama import seridi_bul          # <- kendi dosya ve fonksiyon adin
+
+
+def seridi_hesapla(goruntu):
+    """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), 1280x720."""
+    # return seridi_bul(goruntu)                  # <- BURAYA KENDI FONKSIYONUNU CAGIR
+    return None                                   # <- baglayinca bu satiri sil
+
+# =============================================================================
+# Bundan asagisi hazir: kamerayi dinler, sonucu kontrol eder, /lane_error'a gonderir.
+# =============================================================================
+
+import os      # noqa: E402
+import sys     # noqa: E402
+
+import rclpy                                  # noqa: E402
+from rclpy.node import Node                   # noqa: E402
+from sensor_msgs.msg import Image             # noqa: E402
+from geometry_msgs.msg import Vector3         # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
+from autotrack_config import load_config                       # noqa: E402
+from perception_helpers import image_to_bgr, check_lane_result  # noqa: E402
+
+
+class LaneNode(Node):
+    def __init__(self):
+        super().__init__("lane_node")
+        cfg = load_config()
+        self.cfg = cfg["lane"]             # Sevval'in kendi ayarlari (configs/autotrack.yaml)
+        # depth=1: islem yavas kalirsa eski kareler birikmez, hep en yeni kare islenir
+        self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb, 1)
+        self.pub = self.create_publisher(Vector3, cfg["topics"]["lane_error"], 10)
+        self.last_warning = ""
+        self.get_logger().info("Serit dugumu basladi: %s -> %s"
+                               % (cfg["topics"]["camera"], cfg["topics"]["lane_error"]))
+
+    def _warn_once(self, text):
+        if text != self.last_warning:
+            self.get_logger().warn(text)
+            self.last_warning = text
+
+    def _image_cb(self, msg: Image):
+        try:
+            img = image_to_bgr(msg.height, msg.width, msg.encoding, msg.data)
+            res, err = check_lane_result(seridi_hesapla(img))
+        except Exception as e:                      # Sevval'in kodunda hata olursa dugum cokmesin
+            self._warn_once("Serit fonksiyonunda hata: %r" % (e,))
+            return
+        if res is None:
+            self._warn_once(err)
+            return                                  # mesaj gitmezse karar dugumu yavaslar/durur
+        self.pub.publish(Vector3(x=res[0], y=res[1], z=float(res[2])))
+
+
+def main():
+    rclpy.init()
+    node = LaneNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

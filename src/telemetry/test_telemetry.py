@@ -76,6 +76,14 @@ class TestTelemetri(unittest.TestCase):
         self.assertAlmostEqual(s["stops"][0]["duration_s"], 3.0)
         self.assertAlmostEqual(s["time_in_state"]["STOP"], 6.0)
 
+    def test_07_fps_olcer(self):
+        from telemetry_core import RateMeter
+        r = RateMeter()
+        for i in range(15):                     # 1 sn icinde 15 mesaj
+            r.tick(10.0 + i / 15.0)
+        self.assertEqual(r.rate(10.99), 15.0)
+        self.assertEqual(r.rate(12.5), 0.0)     # mesaj kesildi
+
     def test_06_bos_dosya_ozeti_cokmez(self):
         TelemetryLogger(self.path).close()
         self.assertEqual(summarize(self.path)["stops"], [])

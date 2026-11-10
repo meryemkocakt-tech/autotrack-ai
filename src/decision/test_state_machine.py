@@ -10,6 +10,7 @@ import unittest
 from state_machine import (
     DecisionFSM, Inputs, Detection,
     DRIVE, SLOW_DOWN, STOP, AVOID_OBSTACLE, MANUAL_OVERRIDE,
+    TURN, PARK, ROAD_WORK,
 )
 
 
@@ -153,8 +154,55 @@ class TestLevhaVeYaya(unittest.TestCase):
 
     def test_18_henuz_kurali_olmayan_sinif_sorun_cikarmaz(self):
         fsm = started_fsm()
-        k = step(fsm, 1.0, detections=[det("sign_parking", 150)])
+        k = step(fsm, 1.0, detections=[det("sign_bilinmeyen", 150)])
         self.assertEqual(k.state, DRIVE)
+
+
+class TestDonusParkYolCalismasi(unittest.TestCase):
+
+    def test_20_donus_levhasi_hatirlanir_kavsakta_donulur(self):
+        fsm = started_fsm()
+        k = step(fsm, 1.0, detections=[det("sign_turn_left", 120)])
+        self.assertEqual(k.state, DRIVE)                       # hemen donmez
+        self.assertIn("bekleyen donus: sol", k.reasons)
+        self.assertEqual(step(fsm, 5.0).state, DRIVE)          # levha gecti, hala hatirliyor
+        k = step(fsm, 6.0, at_intersection=True)               # kavsak
+        self.assertEqual(k.state, TURN)
+        self.assertGreater(k.steering_override, 0)             # sola = arti
+        self.assertEqual(step(fsm, 7.5).state, TURN)
+        k = step(fsm, 8.1)
+        self.assertEqual(k.state, DRIVE)
+        self.assertIsNone(k.steering_override)
+        self.assertEqual(step(fsm, 20.0, at_intersection=True).state, DRIVE)  # bir kez doner
+
+    def test_21_saga_donus_eksi_direksiyon(self):
+        fsm = started_fsm()
+        step(fsm, 1.0, detections=[det("sign_turn_right", 120)])
+        self.assertLess(step(fsm, 2.0, at_intersection=True).steering_override, 0)
+
+    def test_22_donusten_once_kirmizi_isik_onceliklidir(self):
+        fsm = started_fsm()
+        step(fsm, 1.0, detections=[det("sign_turn_left", 120)])
+        k = step(fsm, 2.0, at_intersection=True, detections=[det("light_red", 120)])
+        self.assertEqual(k.state, STOP)
+
+    def test_23_park_levhasindan_sonra_park_eder_ve_durur(self):
+        fsm = started_fsm()
+        k = step(fsm, 1.0, detections=[det("sign_parking", 120)])
+        self.assertEqual((k.state, k.speed), (PARK, 0.2))
+        self.assertEqual(step(fsm, 3.5).state, PARK)
+        k = step(fsm, 4.1)
+        self.assertEqual(k.state, STOP)
+        self.assertIn("park tamamlandi", k.reasons)
+        self.assertEqual(step(fsm, 30.0).state, STOP)          # parkta kalir
+        self.assertEqual(step(fsm, 31.0, start_pressed=True).state, DRIVE)
+
+    def test_24_yol_calismasi_yavaslatir(self):
+        fsm = started_fsm()
+        k = step(fsm, 1.0, detections=[det("sign_road_work", 120)])
+        self.assertEqual((k.state, k.speed), (ROAD_WORK, 0.25))
+        self.assertEqual(step(fsm, 5.5).state, ROAD_WORK)
+        self.assertEqual(step(fsm, 6.5).state, DRIVE)
 
 
 class TestSerit(unittest.TestCase):

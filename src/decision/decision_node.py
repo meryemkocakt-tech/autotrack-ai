@@ -15,6 +15,7 @@ Dinledigi kanallar (bkz. docs/interfaces.md):
   /autotrack/obstacle     GECICI: geometry_msgs/Vector3  (Sevval)
                           x = front_distance_m, y = valid (1/0), z = side_lane_free (1/0)
   /autotrack/detections   vision_msgs/Detection2DArray   (Meryem Betul)
+  /autotrack/intersection std_msgs/Bool                  (Sevval, FR-18: kavsaga gelindi mi)
 Yayinladigi kanallar:
   /drive_raw              ackermann_msgs/AckermannDriveStamped  -> Esma'nin hiz sinirlayicisi
   /autotrack/state        std_msgs/String   (DRIVE, SLOW_DOWN, ...)
@@ -25,7 +26,8 @@ _obstacle_cb degisecek; geri kalan kod ayni kalir.
 
 Calistirma (Jetson'da, ROS ortami acikken, proje klasorunde):
   python3 src/decision/decision_node.py
-  # tus numaralari icin:  --ros-args -p lb_button:=4 -p start_button:=7
+Ayarlar (hizlar, esikler, PID sayilari, tus numaralari, kanal adlari):
+  configs/autotrack.yaml
 """
 
 import os
@@ -37,44 +39,48 @@ from sensor_msgs.msg import Joy
 from geometry_msgs.msg import Vector3
 from vision_msgs.msg import Detection2DArray
 from ackermann_msgs.msg import AckermannDriveStamped
-from std_msgs.msg import String
+from std_msgs.msg import String, Bool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "control"))   # Esma'nin PID'i
+sys.path.insert(0, os.path.join(HERE, "..", "common"))    # ayar dosyasi okuyucu
 
 from pid_controller import PIDController            # noqa: E402  (Esma, src/control)
-from state_machine import Detection                 # noqa: E402
+from state_machine import Detection, DecisionFSM    # noqa: E402
 from decision_core import DecisionCore              # noqa: E402
+from autotrack_config import load_config            # noqa: E402
+
+RATE_HZ = 20.0
 
 
 class DecisionNode(Node):
     def __init__(self):
         super().__init__("decision_node")
 
-        # Joystick tus numaralari aracta kontrol edilecek (ros2 topic echo /joy).
-        self.declare_parameter("lb_button", 4)
-        self.declare_parameter("start_button", 7)
-        self.declare_parameter("rate_hz", 20.0)
-        self.declare_parameter("require_obstacle", True)
-
-        self.lb_button = self.get_parameter("lb_button").value
-        self.start_button = self.get_parameter("start_button").value
-        rate = float(self.get_parameter("rate_hz").value)
+        # Butun sayilar configs/autotrack.yaml'dan (NFR-06)
+        cfg = load_config()
+        topics = cfg["topics"]
+        self.lb_button = int(cfg["joystick"].get("lb_button", 4))
+        self.start_button = int(cfg["joystick"].get("start_button", 7))
 
         self.core = DecisionCore(
-            pid=PIDController(),
-            params={"REQUIRE_OBSTACLE": bool(self.get_parameter("require_obstacle").value)},
+            pid=PIDController(**cfg["pid"]),
+            fsm=DecisionFSM(cfg["decision"]),
+            params=cfg["decision_core"],
         )
 
-        self.create_subscription(Joy, "/joy", self._joy_cb, 10)
-        self.create_subscription(Vector3, "/lane_error", self._lane_cb, 10)
-        self.create_subscription(Vector3, "/autotrack/obstacle", self._obstacle_cb, 10)
-        self.create_subscription(Detection2DArray, "/autotrack/detections", self._det_cb, 10)
+        self.create_subscription(Joy, topics["joy"], self._joy_cb, 10)
+        self.create_subscription(Vector3, topics["lane_error"], self._lane_cb, 10)
+        self.create_subscription(Vector3, topics["obstacle"], self._obstacle_cb, 10)
+        self.create_subscription(Detection2DArray, topics["detections"], self._det_cb, 10)
+        self.create_subscription(Bool, topics["intersection"],
+                                 lambda m: self.core.on_intersection(self._now(), m.data), 10)
 
-        self.drive_pub = self.create_publisher(AckermannDriveStamped, "/drive_raw", 10)
-        self.state_pub = self.create_publisher(String, "/autotrack/state", 10)
-        self.reason_pub = self.create_publisher(String, "/autotrack/reasons", 10)
+        self.drive_pub = self.create_publisher(AckermannDriveStamped, topics["drive_raw"], 10)
+        self.state_pub = self.create_publisher(String, topics["state"], 10)
+        self.reason_pub = self.create_publisher(String, topics["reasons"], 10)
+        rate = RATE_HZ
 
         self.last_state = None
         self.create_timer(1.0 / rate, self._tick)

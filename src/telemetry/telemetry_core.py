@@ -29,7 +29,31 @@ COLUMNS = [
     "obstacle_valid",   # /autotrack/obstacle (Sevval)
     "detections",       # /autotrack/detections (Meryem Betul), ornek "light_red:0.91"
     "odom_speed_mps",   # /odom (aracin olculen hizi)
+    "camera_fps",       # kamera saniyede kac kare yayinliyor
+    "lane_fps",         # serit dugumu saniyede kac sonuc veriyor
+    "detections_fps",   # taniyici saniyede kac sonuc veriyor (NFR-02: >= 15)
+    "detection_latency_ms",  # kameranin cektigi an ile tespitin gelmesi arasi (ms)
 ]
+
+
+class RateMeter:
+    """Bir kanaldan saniyede kac mesaj geldigini olcer (son 'window' saniyeye bakar)."""
+
+    def __init__(self, window: float = 1.0):
+        self.window = window
+        self.stamps = []
+
+    def tick(self, t: float) -> None:
+        self.stamps.append(t)
+        self._trim(t)
+
+    def rate(self, t: float) -> float:
+        self._trim(t)
+        return len(self.stamps) / self.window
+
+    def _trim(self, t: float) -> None:
+        while self.stamps and self.stamps[0] <= t - self.window:
+            self.stamps.pop(0)
 
 
 def _clean(v):

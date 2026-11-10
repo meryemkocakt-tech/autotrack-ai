@@ -1,0 +1,114 @@
+# AutoTrack AI - Ayar dosyasi (NFR-06)
+# Sorumlu: Meryem Nur Kocak
+#
+# Butun sayilar burada. Kodun icine sayi gomulmez.
+# Bir degeri degistirmek icin sadece bu dosyayi degistirin, kodu acmaniza gerek yok.
+# Her bolumun basinda kimin bolumu oldugu yazili; baskasinin bolumunu degistirmeden once sorun.
+
+# ---------------------------------------------------------------------------
+# Kanal adlari (Meryem Nur, docs/interfaces.md)
+# ---------------------------------------------------------------------------
+topics:
+  camera: /zed2/zed_node/rgb/image_rect_color
+  lidar: /scan
+  joy: /joy
+  odom: /odom
+  lane_error: /lane_error
+  obstacle: /autotrack/obstacle
+  detections: /autotrack/detections
+  intersection: /autotrack/intersection
+  state: /autotrack/state
+  reasons: /autotrack/reasons
+  drive_raw: /drive_raw
+  drive: /drive
+
+# ---------------------------------------------------------------------------
+# Esma: PID direksiyon (src/control/pid_controller.py)
+# Hata metre cinsinden geliyor.
+# ---------------------------------------------------------------------------
+pid:
+  Kp: 1.5
+  Ki: 0.05
+  Kd: 0.3
+  max_steering: 0.34      # radyan (~19,5 derece)
+  filter_window: 3
+
+# ---------------------------------------------------------------------------
+# Esma: hiz sinirlayici (src/control/speed_limiter_node.py)
+# ---------------------------------------------------------------------------
+speed_limiter:
+  max_speed: 0.6          # m/s
+
+# ---------------------------------------------------------------------------
+# Esma: joystick tuslari (ros2 topic echo /joy ile kontrol edilecek)
+# ---------------------------------------------------------------------------
+joystick:
+  lb_button: 4            # basili = manuel
+  start_button: 7         # "basla"
+
+# ---------------------------------------------------------------------------
+# Meryem Nur: durum makinesi (src/decision/state_machine.py)
+# ---------------------------------------------------------------------------
+decision:
+  SPEED_DRIVE: 0.50
+  SPEED_SLOW: 0.25
+  SPEED_AVOID: 0.25
+  OBST_STOP_ENTER: 0.50
+  OBST_STOP_EXIT: 0.70
+  OBST_SLOW_ENTER: 1.00
+  OBST_SLOW_EXIT: 1.20
+  ENABLE_AVOID: false
+  MIN_SCORE: 0.70
+  IMAGE_W: 1280
+  CLOSE_H_STOP_SIGN: 120
+  CLOSE_H_LIGHT: 80
+  CLOSE_H_PEDESTRIAN: 200
+  CLOSE_H_CROSSING_SIGN: 100
+  CLOSE_H_SPEED_SIGN: 100
+  CENTER_ZONE_RATIO: 0.25
+  STOP_SIGN_WAIT: 3.0
+  STOP_SIGN_IGNORE: 5.0
+  LIGHT_TIMEOUT: 3.0
+  CROSSING_SLOW_HOLD: 2.0
+  SPEED_LIMIT_HOLD: 10.0
+  LANE_LOST_SLOW: 0.5
+  LANE_LOST_STOP: 1.5
+  # FR-18 donus
+  CLOSE_H_TURN_SIGN: 100
+  SPEED_TURN: 0.25
+  TURN_STEERING: 0.30
+  TURN_DURATION: 2.0
+  # FR-21 park
+  CLOSE_H_PARK_SIGN: 100
+  SPEED_PARK: 0.20
+  PARK_DRIVE_TIME: 3.0
+  # FR-24 yol calismasi (Sevval)
+  CLOSE_H_ROAD_WORK_SIGN: 100
+  ROAD_WORK_HOLD: 5.0
+
+# Meryem Nur: karar dugumu guvenlik sureleri (src/decision/decision_core.py)
+decision_core:
+  LANE_TIMEOUT: 0.5
+  OBSTACLE_TIMEOUT: 0.5
+  DETECTION_TIMEOUT: 0.5
+  INTERSECTION_TIMEOUT: 0.5
+  REQUIRE_OBSTACLE: true
+
+# Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
+telemetry:
+  log_dir: ~/autotrack_logs
+  rate_hz: 10.0
+
+# ---------------------------------------------------------------------------
+# Sevval: serit ve engel (src/perception/lane_node.py, obstacle_node.py)
+# Kendi ayarlarini buraya ekleyebilirsin, kodunda cfg["lane"]["..."] ile okursun.
+# ---------------------------------------------------------------------------
+lane: {}
+obstacle: {}
+
+# ---------------------------------------------------------------------------
+# Meryem Betul: taniyici (src/perception/detector_node.py)
+# ---------------------------------------------------------------------------
+detector:
+  model_path: models/best.engine   # modelin dosya yolu (proje klasorune gore)
+  min_score: 0.70

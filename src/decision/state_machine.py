@@ -9,7 +9,8 @@ Arac gelince karar dugumu (ROS kabugu) kanallardan gelen bilgiyi buraya verecek.
 Kullanim:
     fsm = DecisionFSM()
     karar = fsm.update(Inputs(t=..., manual=..., line_count=..., ...))
-    karar.state   -> "DRIVE", "SLOW_DOWN", "STOP", "AVOID_OBSTACLE", "MANUAL_OVERRIDE"
+    karar.state   -> "DRIVE", "SLOW_DOWN", "STOP", "AVOID_OBSTACLE", "MANUAL_OVERRIDE",
+                     "TURN", "PARK", "ROAD_WORK"
     karar.speed   -> m/s (manuelde None: hizi joystick belirler)
     karar.reasons -> neden bu karar verildi (telemetri icin)
 
@@ -26,8 +27,9 @@ from typing import List, Optional
 
 
 # ---------------------------------------------------------------------------
-# AYARLAR
-# Arac gelince denenip degistirilecek sayilar hepsi burada.
+# AYARLAR (varsayilan degerler)
+# Aracta kullanilan asil degerler configs/autotrack.yaml'daki "decision"
+# bolumundedir (NFR-06). Sayi degistirmek icin o dosyayi degistirin.
 # ---------------------------------------------------------------------------
 PARAMS = {
     # Hizlar (m/s). Aracin olculen en yuksek hizi ~0,87 m/s.
@@ -66,6 +68,25 @@ PARAMS = {
     "SPEED_LIMIT_HOLD": 10.0,    # hiz siniri levhasindan sonra yavas gitme suresi
     "LANE_LOST_SLOW": 0.5,       # cizgi bu kadar gorunmezse yavasla
     "LANE_LOST_STOP": 1.5,       # cizgi bu kadar gorunmezse dur
+
+    # FR-18: donus levhasi hatirlanir, ilk kavsakta o yone donulur.
+    # Kavsak bilgisi (at_intersection) Sevval'den gelecek. Donus sabit direksiyonla
+    # belli bir sure yapilir; sayilar aracta ayarlanacak.
+    "CLOSE_H_TURN_SIGN": 100,
+    "SPEED_TURN": 0.25,
+    "TURN_STEERING": 0.30,       # radyan; sola +, saga -
+    "TURN_DURATION": 2.0,        # sn
+
+    # FR-21: park levhasindan sonra yavasca park yerine gir ve dur.
+    # Park yerini bulma aracta yapilacak; simdilik levhadan sonra
+    # PARK_DRIVE_TIME saniye yavas gidip duruyor.
+    "CLOSE_H_PARK_SIGN": 100,
+    "SPEED_PARK": 0.20,
+    "PARK_DRIVE_TIME": 3.0,
+
+    # FR-24 (Sevval): yol calismasi bolgesinde yavasla. Etrafindan dolasma Sevval'in isi.
+    "CLOSE_H_ROAD_WORK_SIGN": 100,
+    "ROAD_WORK_HOLD": 5.0,
 }
 
 # Meryem Betul'un sinif adlari (configs/classes.txt). Ada gore kontrol ediyoruz.
@@ -76,8 +97,11 @@ LIGHT_RED = "light_red"
 LIGHT_YELLOW = "light_yellow"
 LIGHT_GREEN = "light_green"
 PEDESTRIAN = "pedestrian"
-# Sonra eklenecek siniflar (adlar kesinlesmedi):
-# sign_turn_left, sign_turn_right, sign_parking (FR-21, Meryem Nur), sign_road_work
+# Sonra eklenecek siniflar (adlar Betul'le kesinlesmedi; degisirse sadece burasi degisir):
+SIGN_TURN_LEFT = "sign_turn_left"
+SIGN_TURN_RIGHT = "sign_turn_right"
+SIGN_PARKING = "sign_parking"
+SIGN_ROAD_WORK = "sign_road_work"
 
 # Modlar
 DRIVE = "DRIVE"
@@ -85,6 +109,9 @@ SLOW_DOWN = "SLOW_DOWN"
 STOP = "STOP"
 AVOID_OBSTACLE = "AVOID_OBSTACLE"
 MANUAL_OVERRIDE = "MANUAL_OVERRIDE"
+TURN = "TURN"                    # FR-18: kavsakta donus
+PARK = "PARK"                    # FR-21: park yerine giris
+ROAD_WORK = "ROAD_WORK"          # FR-24 (Sevval): yol calismasi bolgesi
 
 
 # ---------------------------------------------------------------------------
@@ -111,6 +138,7 @@ class Inputs:
     obstacle_m: Optional[float] = None     # en yakin engel (m); None = bilgi yok
     obstacle_valid: bool = True            # olcum guvenilir mi
     side_lane_free: bool = False           # yan serit bos mu
+    at_intersection: bool = False          # kavsaga gelindi mi (Sevval, FR-18)
     detections: List[Detection] = field(default_factory=list)
 
 
@@ -119,6 +147,7 @@ class Decision:
     state: str
     speed: Optional[float]
     reasons: List[str]
+    steering_override: Optional[float] = None   # donuste sabit direksiyon; None = PID surer
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +171,12 @@ class DecisionFSM:
         self.light_last_seen = -1.0
         self.crossing_until = -1.0
         self.speed_limit_until = -1.0
+        self.pending_turn = None         # FR-18: "left" / "right" / None
+        self.turn_dir = None
+        self.turn_until = -1.0
+        self.park_until = None           # FR-21: park girisinin bitis ani
+        self.parked = False
+        self.road_work_until = -1.0
 
     # ---- yardimci kontroller ------------------------------------------------
     def _confident(self, dets: List[Detection]) -> List[Detection]:
@@ -207,13 +242,19 @@ class DecisionFSM:
                 self.crossing_until = t + p["CROSSING_SLOW_HOLD"]
             elif d.cls == SIGN_SPEED and self._close(d, "CLOSE_H_SPEED_SIGN"):
                 self.speed_limit_until = t + p["SPEED_LIMIT_HOLD"]
+            elif d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT) and self._close(d, "CLOSE_H_TURN_SIGN"):
+                if self.turn_until <= t:                      # donerken yeni levha alma
+                    self.pending_turn = "left" if d.cls == SIGN_TURN_LEFT else "right"
+            elif d.cls == SIGN_PARKING and self._close(d, "CLOSE_H_PARK_SIGN"):
+                if self.park_until is None and not self.parked:
+                    self.park_until = t + p["PARK_DRIVE_TIME"]
+            elif d.cls == SIGN_ROAD_WORK and self._close(d, "CLOSE_H_ROAD_WORK_SIGN"):
+                self.road_work_until = t + p["ROAD_WORK_HOLD"]
             elif d.cls == PEDESTRIAN:
                 if self._in_center(d) and self._close(d, "CLOSE_H_PEDESTRIAN"):
                     pedestrian.append("stop")
                 else:
                     pedestrian.append("slow")
-            # Diger siniflar (donus, park, yol calismasi): henuz kural yok.
-            # Park manevrasi (FR-21) buraya eklenecek.
 
         if self.light_stop and t - self.light_last_seen > p["LIGHT_TIMEOUT"]:
             self.light_stop = False
@@ -237,11 +278,19 @@ class DecisionFSM:
         # 2) Basla komutu.
         if inp.start_pressed:
             self.started = True
+            self.parked = False
         if not self.started:
             return self._set(STOP, 0.0, ["basla komutu bekleniyor"])
 
+        # FR-21: park girisi bittiyse park tamamlandi.
+        if self.park_until is not None and t >= self.park_until:
+            self.park_until = None
+            self.parked = True
+
         # 3) Durma sebepleri
         stop_reasons = []
+        if self.parked:
+            stop_reasons.append("park tamamlandi")
         avoid = False
         if self.obstacle_level == "stop":
             if p["ENABLE_AVOID"] and inp.side_lane_free:
@@ -258,6 +307,21 @@ class DecisionFSM:
             stop_reasons.append("serit kayip (%.1f sn)" % lane_lost_for)
         if stop_reasons:
             return self._set(STOP, 0.0, stop_reasons)
+
+        # FR-18: kavsakta bekleyen donusu baslat / surdur
+        if inp.at_intersection and self.pending_turn and self.turn_until <= t:
+            self.turn_dir = self.pending_turn
+            self.pending_turn = None
+            self.turn_until = t + p["TURN_DURATION"]
+        if t < self.turn_until:
+            sign = 1.0 if self.turn_dir == "left" else -1.0
+            return self._set(TURN, p["SPEED_TURN"],
+                             ["kavsakta donus: %s" % ("sol" if self.turn_dir == "left" else "sag")],
+                             steering=sign * p["TURN_STEERING"])
+
+        # FR-21: park yerine yavasca gir
+        if self.park_until is not None:
+            return self._set(PARK, p["SPEED_PARK"], ["park levhasi: park yerine giriliyor"])
 
         # 4) Engelden kacis
         if avoid:
@@ -276,11 +340,21 @@ class DecisionFSM:
         if lane_lost_for >= p["LANE_LOST_SLOW"]:
             slow_reasons.append("serit kayip (%.1f sn)" % lane_lost_for)
         if slow_reasons:
-            return self._set(SLOW_DOWN, p["SPEED_SLOW"], slow_reasons)
+            return self._set(SLOW_DOWN, p["SPEED_SLOW"], slow_reasons + self._pending_note())
+
+        # FR-24 (Sevval): yol calismasi bolgesi
+        if t < self.road_work_until:
+            return self._set(ROAD_WORK, p["SPEED_SLOW"], ["yol calismasi"] + self._pending_note())
 
         # 6) Engel yok: normal surus
-        return self._set(DRIVE, p["SPEED_DRIVE"], ["yol acik"])
+        return self._set(DRIVE, p["SPEED_DRIVE"], ["yol acik"] + self._pending_note())
 
-    def _set(self, state: str, speed: Optional[float], reasons: List[str]) -> Decision:
+    def _pending_note(self) -> List[str]:
+        if self.pending_turn:
+            return ["bekleyen donus: %s" % ("sol" if self.pending_turn == "left" else "sag")]
+        return []
+
+    def _set(self, state: str, speed: Optional[float], reasons: List[str],
+             steering: Optional[float] = None) -> Decision:
         self.state = state
-        return Decision(state, speed, reasons)
+        return Decision(state, speed, reasons, steering)
