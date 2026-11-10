@@ -5,7 +5,7 @@ class PIDController:
     """
     AutoTrack AI - Yanal Hata için Filtreli PID Direksiyon Kontrolcüsü (FR-07)
     """
-    def __init__(self, Kp=0.0015, Ki=0.00005, Kd=0.0003, max_steering=0.34, filter_window=3):
+    def __init__(self, Kp=1.5, Ki=0.05, Kd=0.3, max_steering=0.34, filter_window=3):
         self.Kp = Kp
         self.Ki = Ki
         self.Kd = Kd
