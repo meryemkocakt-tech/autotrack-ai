@@ -67,3 +67,28 @@ if __name__=="__main__":
         a=cv2.resize(o,(448,256)); cv2.putText(a,os.path.basename(f)[2:7],(8,24),0,0.8,(0,255,255),2); ims.append(a)
     while len(ims)%4: ims.append(np.zeros_like(ims[0]))
     yaz(sys.argv[1],np.vstack([np.hstack(ims[i:i+4]) for i in range(0,len(ims),4)]))
+
+
+# ------------------------------------------------------------------
+# lane_node.py icin: Sevval'in fonksiyonu
+# ------------------------------------------------------------------
+def seridi_bul(goruntu):
+    """Kamera karesinden serit hatasini hesaplar.
+
+    Girdi : goruntu -> numpy dizisi, BGR (cv_bridge 'bgr8'). BGRA gelirse de calisir.
+    Cikti : (sapma_m, aci_deg, cizgi_sayisi)
+            sapma_m      : arac serit merkezinden kac metre sapmis. (+) arac merkezin SAGINDA, (-) SOLUNDA
+            aci_deg      : serit yonu ile arac yonu arasindaki aci. (+) serit ileride saga gidiyor
+            cizgi_sayisi : 2 = iki cizgi, 1 = tek cizgi (merkez tahmini), 0 = serit yok
+    Serit bulunamazsa (0.0, 0.0, 0) doner.
+    """
+    if goruntu is None:
+        return 0.0, 0.0, 0
+    if goruntu.ndim == 3 and goruntu.shape[2] == 4:
+        goruntu = goruntu[:, :, :3]
+    goruntu = np.ascontiguousarray(goruntu)
+    _, info = detect(goruntu)
+    if not info:
+        return 0.0, 0.0, 0
+    cizgi = 2 if info['mode'] == '2 cizgi' else 1
+    return float(info['lat_m']), float(info['head_deg']), cizgi
