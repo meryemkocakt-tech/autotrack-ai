@@ -1,0 +1,135 @@
+"""
+Karar dugumu testleri (ROS gerekmez). Calistirmak icin (bu klasorde):
+    python3 test_decision_core.py
+
+Esma'nin PID'i bu dalda yoksa (henuz main'e birlesmediyse) testler basit bir
+sahte PID kullanir. Varsa ayrica gercek PID ile bir yon testi yapilir.
+"""
+
+import os
+import sys
+import unittest
+
+from decision_core import DecisionCore
+from state_machine import Detection, DRIVE, SLOW_DOWN, STOP, MANUAL_OVERRIDE
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
+try:
+    from pid_controller import PIDController   # Esma, src/control
+except ImportError:
+    PIDController = None
+
+
+class FakePID:
+    """Esma'nin PID'i gibi davranan basit sahte: direksiyon = -1 x hata."""
+    def __init__(self):
+        self.resets = 0
+
+    def compute(self, error, cizgi_sayisi=2, current_time=None):
+        if cizgi_sayisi == 0 or error is None:
+            return 0.0
+        return max(-0.34, min(0.34, -1.0 * error))
+
+    def reset(self):
+        self.resets += 1
+
+
+def all_sensors(core, t, lateral=0.0, lines=2, obstacle=3.0, dets=None):
+    """Butun sensorlerden o anda taze bilgi gelmis gibi yap."""
+    core.on_lane(t, lateral, 0.0, lines)
+    core.on_obstacle(t, obstacle, True, False)
+    core.on_detections(t, dets or [])
+
+
+def started_core(pid=None, **params):
+    core = DecisionCore(pid or FakePID(), params=params or None)
+    all_sensors(core, 0.0)
+    core.on_joy(0.0, lb_pressed=False, start_pressed=True)
+    core.step(0.0)
+    return core
+
+
+class TestKararDugumu(unittest.TestCase):
+
+    def test_01_baslada_normal_surus_ve_komut_yazilir(self):
+        core = started_core()
+        all_sensors(core, 0.05)
+        c = core.step(0.05)
+        self.assertEqual((c.state, c.speed, c.publish), (DRIVE, 0.5, True))
+
+    def test_02_serit_sagdaysa_saga_doner(self):
+        core = started_core()
+        all_sensors(core, 0.05, lateral=0.10)       # serit ortasi 10 cm sagda
+        c = core.step(0.05)
+        self.assertLess(c.steering, 0.0)            # eksi = saga
+
+    def test_03_manuelde_komut_yazilmaz(self):
+        core = started_core()
+        all_sensors(core, 0.05)
+        core.on_joy(0.05, lb_pressed=True, start_pressed=False)
+        c = core.step(0.05)
+        self.assertEqual(c.state, MANUAL_OVERRIDE)
+        self.assertFalse(c.publish)
+
+    def test_04_dururken_direksiyon_duz_ve_pid_sifirlanir(self):
+        pid = FakePID()
+        core = started_core(pid)
+        before = pid.resets
+        all_sensors(core, 0.05, lateral=0.10, obstacle=0.3)
+        c = core.step(0.05)
+        self.assertEqual((c.state, c.speed, c.steering), (STOP, 0.0, 0.0))
+        self.assertGreater(pid.resets, before)
+
+    def test_05_serit_mesaji_kesilirse_once_yavaslar_sonra_durur(self):
+        core = started_core()
+        for i in range(1, 60):                      # 3 sn, 20 Hz
+            t = i * 0.05
+            core.on_obstacle(t, 3.0, True, False)   # sadece engel gelmeye devam ediyor
+            core.on_detections(t, [])
+            c = core.step(t)
+            if abs(t - 1.20) < 1e-6:
+                self.assertEqual(c.state, SLOW_DOWN)
+        self.assertEqual(c.state, STOP)
+
+    def test_06_engel_mesaji_kesilirse_durur(self):
+        core = started_core()
+        core.on_lane(1.0, 0.0, 0.0, 2)
+        c = core.step(1.0)                          # engel en son 0. sn'de geldi
+        self.assertEqual(c.state, STOP)
+        self.assertIn("engel bilgisi gelmiyor", c.reasons)
+
+    def test_07_engel_dugumu_olmadan_deneme_ayari(self):
+        core = started_core(REQUIRE_OBSTACLE=False)
+        core.on_lane(1.0, 0.0, 0.0, 2)
+        self.assertEqual(core.step(1.0).state, DRIVE)
+
+    def test_08_bozuk_sayi_yok_sayilir(self):
+        core = started_core()
+        all_sensors(core, 0.05)
+        core.on_lane(0.06, float("nan"), 0.0, 2)    # bozuk serit mesaji
+        core.on_obstacle(0.06, float("inf"), True, False)
+        c = core.step(0.06)
+        self.assertEqual(c.state, DRIVE)
+        self.assertEqual(c.steering, 0.0)
+
+    def test_09_eski_tespit_kullanilmaz(self):
+        core = started_core()
+        red = [Detection("light_red", 0.9, cx=640, h=150)]
+        all_sensors(core, 0.05, dets=red)
+        self.assertEqual(core.step(0.05).state, STOP)
+        core.on_detections(0.06, [Detection("light_green", 0.9, cx=640, h=150)])
+        core.on_lane(0.06, 0.0, 0.0, 2)
+        core.on_obstacle(0.06, 3.0, True, False)
+        self.assertEqual(core.step(0.06).state, DRIVE)
+
+    @unittest.skipIf(PIDController is None, "Esma'nin PID'i bu dalda yok")
+    def test_10_gercek_pid_ile_yon(self):
+        core = started_core(PIDController())
+        all_sensors(core, 0.05, lateral=0.05)
+        c = core.step(0.05)
+        self.assertLess(c.steering, 0.0)
+        self.assertGreaterEqual(c.steering, -0.34)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
