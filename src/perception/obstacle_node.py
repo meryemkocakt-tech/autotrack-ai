@@ -18,8 +18,8 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak.
 #
 # Fonksiyonun alacaklari (hazir veriliyor):
 #     mesafeler  -> LiDAR'in her isindaki mesafe (metre), liste
-#     acilar     -> ayni sirayla her isinin acisi (derece), LiDAR'in kendi acisi.
-#                   Bu aracta aracin onu LiDAR'in 180 derecesi (LiDAR ters takili).
+#     acilar     -> ayni sirayla her isinin acisi (RADYAN), LiDAR'in kendi acisi.
+#                   Bu aracta aracin onu LiDAR'in pi (180 derece) acisi (LiDAR ters takili).
 # Dondurmesi gerekenler:
 #     on_mesafe_m    -> seritteki en yakin engel (metre). Onde bir sey yoksa 10.0 dondur.
 #     gecerli        -> olcum guvenilir mi (True/False)

@@ -37,13 +37,13 @@ def _finite(x) -> bool:
 
 
 def check_lane_result(res) -> Tuple[Optional[tuple], str]:
-    """Sevval'in serit fonksiyonundan donen (sapma_m, aci_deg, cizgi_sayisi)'ni kontrol eder."""
+    """Sevval'in serit fonksiyonundan donen (sapma_m, aci_rad, cizgi_sayisi)'ni kontrol eder."""
     if res is None:
         return None, "serit fonksiyonu henuz baglanmadi (None dondu)"
     try:
         lateral, heading, lines = res
     except (TypeError, ValueError):
-        return None, "serit fonksiyonu 3 deger dondurmeli: (sapma_m, aci_deg, cizgi_sayisi)"
+        return None, "serit fonksiyonu 3 deger dondurmeli: (sapma_m, aci_rad, cizgi_sayisi)"
     if not _finite(lines) or int(lines) not in (0, 1, 2):
         return None, "cizgi_sayisi 0, 1 veya 2 olmali (gelen: %r)" % (lines,)
     lines = int(lines)
@@ -57,11 +57,12 @@ def check_lane_result(res) -> Tuple[Optional[tuple], str]:
 
 
 def scan_to_lists(ranges, angle_min: float, angle_increment: float):
-    """LiDAR taramasini (mesafeler_m, acilar_derece) listelerine cevirir.
-    Acilar LiDAR'in kendi acisidir. Dikkat: bu aracta LiDAR ters takili, aracin onu
-    LiDAR'in 180 derecesi (Sevval'in olcumu). Donusumu Sevval'in fonksiyonu yapar."""
+    """LiDAR taramasini (mesafeler_m, acilar_radyan) listelerine cevirir.
+    Acilar LiDAR'in kendi acisidir, radyan (LaserScan'deki gibi). Dikkat: bu aracta
+    LiDAR ters takili, aracin onu LiDAR'in pi (180 derece) acisi (Sevval'in olcumu).
+    Donusumu Sevval'in fonksiyonu yapar."""
     mesafeler = [float(r) for r in ranges]
-    acilar = [math.degrees(angle_min + i * angle_increment) for i in range(len(mesafeler))]
+    acilar = [angle_min + i * angle_increment for i in range(len(mesafeler))]
     return mesafeler, acilar
 
 

@@ -11,7 +11,7 @@ Bu dosya sadece Jetson'da (ROS 2 kurulu yerde) calisir. Isi:
 Dinledigi kanallar (bkz. docs/interfaces.md):
   /joy                    sensor_msgs/Joy                (aracin hazir joystick kanali)
   /lane_error             GECICI: geometry_msgs/Vector3  (Sevval)
-                          x = lateral_error_m, y = heading_error_deg, z = line_count
+                          x = lateral_error_m, y = heading_error_rad, z = line_count
   /autotrack/obstacle     GECICI: geometry_msgs/Vector3  (Sevval)
                           x = front_distance_m, y = valid (1/0), z = side_lane_free (1/0)
   /autotrack/detections   vision_msgs/Detection2DArray   (Meryem Betul)

@@ -65,7 +65,7 @@ class DecisionCore:
         # Son gelen bilgiler ve geldikleri an
         self.manual = False
         self.start_pressed = False
-        self.lane = None            # (t, lateral_error_m, heading_error_deg, line_count)
+        self.lane = None            # (t, lateral_error_m, heading_error_rad, line_count)
         self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
         self.detections = None      # (t, [Detection, ...])
         self.intersection = None    # (t, bool)  FR-18, Sevval
@@ -76,11 +76,11 @@ class DecisionCore:
         if start_pressed:
             self.start_pressed = True   # bir sonraki adimda kullanilir
 
-    def on_lane(self, t: float, lateral_error_m: float, heading_error_deg: float,
+    def on_lane(self, t: float, lateral_error_m: float, heading_error_rad: float,
                 line_count: int) -> None:
         if not _ok(lateral_error_m) or not _ok(line_count):
             return
-        self.lane = (t, float(lateral_error_m), heading_error_deg, int(line_count))
+        self.lane = (t, float(lateral_error_m), heading_error_rad, int(line_count))
 
     def on_obstacle(self, t: float, front_distance_m: float, valid: bool,
                     side_lane_free: bool) -> None:

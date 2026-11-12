@@ -53,7 +53,7 @@ class TestEngel(unittest.TestCase):
     def test_07_tarama_acilari(self):
         m, a = scan_to_lists([1.0, 2.0, 3.0], -math.pi / 2, math.pi / 2)
         self.assertEqual(m, [1.0, 2.0, 3.0])
-        self.assertAlmostEqual(a[0], -90.0)
+        self.assertAlmostEqual(a[0], -math.pi / 2)
         self.assertAlmostEqual(a[1], 0.0)
 
     def test_08_sonsuz_mesafe_reddedilir(self):

@@ -19,7 +19,7 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak. Geri kalanina dokunmana g
 #
 # Fonksiyonun bir goruntu alip 3 sey dondurmeli:
 #     yanal_sapma_m   -> METRE. Arti = serit ortasi aracin SAGINDA
-#     aci_hatasi_deg  -> derece
+#     aci_hatasi_rad  -> RADYAN (seridi_bul'daki head_rad)
 #     cizgi_sayisi    -> 0, 1 veya 2
 # -----------------------------------------------------------------------------
 

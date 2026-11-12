@@ -8,6 +8,7 @@ Bu belge, araçtaki parçaların birbirine **hangi kanaldan, hangi bilgiyi, hang
 
 ## v0.3'ten bu yana değişenler
 
+- **Şerit açısı artık radyan** (`heading_error_rad`), Şevval'in önerisiyle. Engel bağlantısı LiDAR açılarını da radyan olarak veriyor. İşaret kararı kesinleşti: `-sapma` sadece Şevval'in kutusunda (Esma onayladı).
 - **Ayar dosyası (NFR-06):** Bütün sayılar `configs/autotrack.yaml`'da (bölüm 7).
 - **Aracı dosyalar (NFR-07):** Şevval için `src/perception/lane_node.py` ve `obstacle_node.py`, Meryem Betül için `src/perception/detector_node.py` (bölüm 8).
 - **Yeni modlar:** `TURN` (FR-18), `PARK` (FR-21), `ROAD_WORK` (FR-24).
@@ -91,7 +92,7 @@ LiDAR kanalının adı henüz kayıtlarda görülmedi (muhtemelen `/scan`, `sens
 |---|---|---|
 | zaman damgası | — | Sonucun ait olduğu kamera karesinin zamanı |
 | `lateral_error_m` | **metre** | Aracın şerit ortasından sapması. **Artı = şerit ortası aracın sağında** (PID bu kuralı kullanıyor) |
-| `heading_error_deg` | derece | Aracın şerit yönüne göre açısı |
+| `heading_error_rad` | radyan | Aracın şerit yönüne göre açısı |
 | `line_count` | 0, 1 veya 2 | O karede bulunan çizgi sayısı |
 
 - **Geçici mesaj türü:** `geometry_msgs/msg/Vector3`. Karar düğümü bunu dinliyor:
@@ -99,7 +100,7 @@ LiDAR kanalının adı henüz kayıtlarda görülmedi (muhtemelen `/scan`, `sens
 | Vector3 alanı | Anlamı |
 |---|---|
 | `x` | `lateral_error_m` (metre) |
-| `y` | `heading_error_deg` (derece) |
+| `y` | `heading_error_rad` (radyan) |
 | `z` | `line_count` (0, 1, 2) |
 
   Vector3'te zaman damgası yok; karar düğümü mesajın geldiği anı kullanır. Şevval özel bir mesaj isterse sadece karar düğümündeki tek fonksiyon (`_lane_cb`) değişir.
@@ -222,7 +223,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 
 ## 4. Ortak kurallar
 
-1. **Birimler:** Mesafe ve şerit sapması metre, hız m/s, direksiyon radyan. İstisnalar: şerit açı hatası derece, tespit kutuları piksel.
+1. **Birimler:** Mesafe ve şerit sapması metre, hız m/s, direksiyon radyan. İstisna: tespit kutuları piksel.
 2. **Zaman damgası:** Sensörden türeyen her mesaj, ait olduğu ölçümün zamanını taşır.
 3. **Adlar:** Kanal, dosya ve klasör adlarında Türkçe karakter yok (ş, ğ, ı, ö, ü, ç).
 4. **Değişiklik:** Bir kanal değişecekse önce bu belge güncellenir, sonra kod.
@@ -283,7 +284,7 @@ Her biri birinin kodunu araca bağlar. Sahibinin yapacağı tek şey dosyanın e
 
 | Dosya | Kimin | Alır | Kızın fonksiyonu döndürür | Gönderir |
 |---|---|---|---|---|
-| `src/perception/lane_node.py` | Şevval | Kamera | `(sapma_m, aci_deg, cizgi_sayisi)` | `/lane_error` |
+| `src/perception/lane_node.py` | Şevval | Kamera | `(sapma_m, aci_rad, cizgi_sayisi)` | `/lane_error` |
 | `src/perception/obstacle_node.py` | Şevval | LiDAR | `(on_mesafe_m, gecerli, yan_serit_bos)` | `/autotrack/obstacle` |
 | `src/perception/detector_node.py` | Meryem Betül | Kamera | `[(sinif, skor, cx, cy, w, h), ...]` | `/autotrack/detections` |
 
