@@ -23,13 +23,15 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak. Geri kalanina dokunmana g
 #     cizgi_sayisi    -> 0, 1 veya 2
 # -----------------------------------------------------------------------------
 
-# from serit_algilama import seridi_bul          # <- kendi dosya ve fonksiyon adin
+from serit_algilama import seridi_bul
 
 
 def seridi_hesapla(goruntu):
     """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), 1280x720."""
-    # return seridi_bul(goruntu)                  # <- BURAYA KENDI FONKSIYONUNU CAGIR
-    return None                                   # <- baglayinca bu satiri sil
+    sapma, aci, cizgi = seridi_bul(goruntu)
+    # seridi_bul: (+) arac merkezin SAGINDA. Sozlesme: (+) serit ortasi aracin SAGINDA.
+    # Isaret SADECE burada cevrilir (Esma onayi); PID'e dokunulmaz.
+    return (-sapma, aci, cizgi)
 
 # =============================================================================
 # Bundan asagisi hazir: kamerayi dinler, sonucu kontrol eder, /lane_error'a gonderir.
