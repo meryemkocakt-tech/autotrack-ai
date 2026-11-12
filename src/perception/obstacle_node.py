@@ -28,12 +28,12 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak.
 # Not: LiDAR aracin kendi parcalarini ~0,35 m'de goruyor; bunlari filtrelemek bu fonksiyonun isi.
 # -----------------------------------------------------------------------------
 
-# from engel_algilama import engel_bul           # <- kendi dosya ve fonksiyon adin
+from engel_tespiti import engel_bul
 
 
 def engeli_hesapla(mesafeler, acilar):
-    # return engel_bul(mesafeler, acilar)         # <- BURAYA KENDI FONKSIYONUNU CAGIR
-    return None                                   # <- baglayinca bu satiri sil
+    # acilar zaten radyan; LiDAR'in ters takili olmasini (pi) engel_bul kendisi duzeltir.
+    return engel_bul(mesafeler, acilar[0], acilar[1] - acilar[0])
 
 # =============================================================================
 # Bundan asagisi hazir.
