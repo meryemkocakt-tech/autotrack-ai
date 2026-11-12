@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import math
 import rclpy
 from rclpy.node import Node
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -10,7 +11,7 @@ class SpeedLimiterNode(Node):
     def __init__(self):
         super().__init__('speed_limiter_node')
         
-        self.declare_parameter('max_speed', 1.0)
+        self.declare_parameter('max_speed', 0.6)
         self.max_speed = self.get_parameter('max_speed').get_parameter_value().double_value
 
         # Ham otonom komutu dinle
@@ -33,6 +34,13 @@ class SpeedLimiterNode(Node):
         limited_msg = AckermannDriveStamped()
         limited_msg.header = msg.header
         limited_msg.drive = msg.drive
+
+        # Gecersiz deger (NaN/inf) gelirse guvenli tarafta kal
+        if not math.isfinite(msg.drive.speed):
+            self.get_logger().warn('Gecersiz hiz (NaN/inf) geldi, 0 yapildi')
+            limited_msg.drive.speed = 0.0
+        if not math.isfinite(msg.drive.steering_angle):
+            limited_msg.drive.steering_angle = 0.0
 
         if msg.drive.speed > self.max_speed:
             limited_msg.drive.speed = self.max_speed
