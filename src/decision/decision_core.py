@@ -1,0 +1,165 @@
+"""
+AutoTrack AI - Karar dugumunun beyni (WP4 + WP7)
+Sorumlu: Meryem Nur Kocak
+
+Bu dosya ROS gerektirmez. Kanallardan gelen son bilgileri saklar, belli araliklarla
+durum makinesine (state_machine.py) ve Esma'nin PID'ine sorar, sonunda tek bir
+surus komutu cikarir: mod, hiz, direksiyon.
+
+ROS'la konusan kisim decision_node.py'dedir; o dosya sadece mesajlari acip buraya
+verir ve buradan cikan komutu /drive_raw'a yazar. Boylece butun mantik ROS
+olmadan test edilebilir (test_decision_core.py).
+
+Guvenlik kurallari:
+  - Bir sensorden belli bir sure bilgi gelmezse "bilgi yok" sayilir:
+      serit bilgisi yoksa   -> serit kayip sayilir (yavasla, sonra dur)
+      engel bilgisi yoksa   -> engel cok yakin sayilir (dur)
+      tespit bilgisi yoksa  -> tespit yok sayilir
+  - Bozuk sayi (NaN/inf) gelirse o mesaj yok sayilir.
+  - Arac duruyorsa direksiyon 0 ve PID sifirlanir.
+  - Manuel modda /drive_raw'a hic komut yazilmaz; joystick oncelik secicide zaten onde.
+"""
+
+import math
+from dataclasses import dataclass
+from typing import List, Optional
+
+from state_machine import DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE
+
+
+CORE_PARAMS = {
+    "LANE_TIMEOUT": 0.5,        # sn: serit mesaji bu kadar gelmezse kayip say
+    "OBSTACLE_TIMEOUT": 0.5,    # sn: engel mesaji bu kadar gelmezse dur
+    "DETECTION_TIMEOUT": 0.5,   # sn: tespit mesaji bu kadar gelmezse bos say
+    "INTERSECTION_TIMEOUT": 0.5,  # sn: kavsak bilgisi bu kadar eskiyse "kavsak yok" say
+    # Sevval'in engel dugumu henuz yok. Arac gelip engel dugumu olmadan
+    # denemek gerekirse bu False yapilir (o zaman engel bilgisi yokken durmaz).
+    "REQUIRE_OBSTACLE": True,
+}
+
+
+@dataclass
+class Command:
+    state: str
+    speed: Optional[float]      # m/s
+    steering: float             # radyan, eksi = saga
+    publish: bool               # /drive_raw'a yazilsin mi (manuelde hayir)
+    reasons: List[str]
+
+
+def _ok(x) -> bool:
+    return x is not None and isinstance(x, (int, float)) and math.isfinite(x)
+
+
+class DecisionCore:
+    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None):
+        """
+        pid: Esma'nin PIDController'i (compute(error, cizgi_sayisi, current_time) ve reset()).
+        """
+        self.pid = pid
+        self.fsm = fsm or DecisionFSM()
+        self.p = dict(CORE_PARAMS)
+        if params:
+            self.p.update(params)
+
+        # Son gelen bilgiler ve geldikleri an
+        self.manual = False
+        self.start_pressed = False
+        self.lane = None            # (t, lateral_error_m, heading_error_rad, line_count)
+        self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
+        self.detections = None      # (t, [Detection, ...])
+        self.intersection = None    # (t, bool)  FR-18, Sevval
+
+    # ---- kanallardan gelen bilgiler -----------------------------------------
+    def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool) -> None:
+        self.manual = bool(lb_pressed)
+        if start_pressed:
+            self.start_pressed = True   # bir sonraki adimda kullanilir
+
+    def on_lane(self, t: float, lateral_error_m: float, heading_error_rad: float,
+                line_count: int) -> None:
+        if not _ok(lateral_error_m) or not _ok(line_count):
+            return
+        self.lane = (t, float(lateral_error_m), heading_error_rad, int(line_count))
+
+    def on_obstacle(self, t: float, front_distance_m: float, valid: bool,
+                    side_lane_free: bool) -> None:
+        if not _ok(front_distance_m):
+            valid = False
+            front_distance_m = None
+        self.obstacle = (t, front_distance_m, bool(valid), bool(side_lane_free))
+
+    def on_detections(self, t: float, detections: List[Detection]) -> None:
+        clean = [d for d in detections
+                 if _ok(d.score) and _ok(d.cx) and _ok(d.h)]
+        self.detections = (t, clean)
+
+    def on_intersection(self, t: float, at_intersection: bool) -> None:
+        self.intersection = (t, bool(at_intersection))
+
+    # ---- her adimda karar ---------------------------------------------------
+    def step(self, t: float) -> Command:
+        p = self.p
+        extra = []
+
+        # Serit
+        lateral = None
+        line_count = 0
+        if self.lane is not None and t - self.lane[0] <= p["LANE_TIMEOUT"]:
+            _, lateral, _, line_count = self.lane
+        else:
+            extra.append("serit bilgisi gelmiyor")
+
+        # Engel
+        obstacle_m, obstacle_valid, side_free = None, True, False
+        if self.obstacle is not None and t - self.obstacle[0] <= p["OBSTACLE_TIMEOUT"]:
+            _, obstacle_m, obstacle_valid, side_free = self.obstacle
+        elif p["REQUIRE_OBSTACLE"]:
+            obstacle_m, obstacle_valid = 0.0, True   # bilgi yok: guvenli taraf, dur
+            extra.append("engel bilgisi gelmiyor")
+
+        # Tespit
+        dets = []
+        if self.detections is not None and t - self.detections[0] <= p["DETECTION_TIMEOUT"]:
+            dets = self.detections[1]
+
+        at_inter = (self.intersection is not None
+                    and t - self.intersection[0] <= p["INTERSECTION_TIMEOUT"]
+                    and self.intersection[1])
+
+        decision = self.fsm.update(Inputs(
+            t=t,
+            manual=self.manual,
+            start_pressed=self.start_pressed,
+            line_count=line_count,
+            obstacle_m=obstacle_m,
+            obstacle_valid=obstacle_valid,
+            side_lane_free=side_free,
+            at_intersection=at_inter,
+            detections=dets,
+        ))
+        self.start_pressed = False
+        reasons = decision.reasons + extra
+
+        # Manuel: komut yazma, joystick suruyor.
+        if decision.state == MANUAL_OVERRIDE:
+            self.pid.reset()
+            return Command(decision.state, None, 0.0, False, reasons)
+
+        # Duruyorsa direksiyonu duz tut.
+        if not decision.speed:
+            self.pid.reset()
+            return Command(decision.state, 0.0, 0.0, True, reasons)
+
+        # Kavsakta donus (FR-18): direksiyonu durum makinesi belirler.
+        if decision.steering_override is not None:
+            self.pid.reset()
+            return Command(decision.state, decision.speed, float(decision.steering_override),
+                           True, reasons)
+
+        # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
+        steering = self.pid.compute(lateral, line_count, t)
+        if not _ok(steering):
+            self.pid.reset()
+            return Command(decision.state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
+        return Command(decision.state, decision.speed, float(steering), True, reasons)
