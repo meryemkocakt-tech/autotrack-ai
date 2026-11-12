@@ -2,32 +2,58 @@ import cv2, numpy as np, sys, os
 # Windows'ta Türkçe karakterli yollar (ör. Şevval) için güvenli okuma/yazma
 def oku(p): return cv2.imdecode(np.fromfile(p,np.uint8),cv2.IMREAD_COLOR)
 def yaz(p,img): cv2.imencode(os.path.splitext(p)[1] or '.jpg',img)[1].tofile(p)
-LANE_M=0.55
+
+# ------------------------------------------------------------------
+# Kamera kalibrasyonu (12.11.2026, pistte A4 kağıt ile, 896x512 ZED görüntüsü)
+# Kağıt yatay (29.7 cm yana, 21 cm ileri), araç eksenine ortalı, yakın kenarı tampondan 35 cm ileride.
+# Görüntü pikseli -> zemin (cm): X = yana (+ sağ, 0 = araç ekseni), Y = tampondan ileri.
+# Doğrulama: aynı karede şerit genişliği 67.7 cm ölçüldü, metreyle 67.5 cm.
+# ------------------------------------------------------------------
+KALIB_PIKSEL = np.float32([[381.7,370.7],[530.7,363.4],[574.2,420.5],[362.6,427.2]])  # uzak-sol, uzak-sağ, yakın-sağ, yakın-sol
+KALIB_ZEMIN  = np.float32([[-14.85,56.0],[14.85,56.0],[14.85,35.0],[-14.85,35.0]])    # cm
+KALIB_BOYUT  = (896,512)
+H_ZEMIN = cv2.getPerspectiveTransform(KALIB_PIKSEL, KALIB_ZEMIN)
+
+LANE_M = 0.675          # şerit genişliği, bant ortasından ortasına (metreyle ölçüldü)
+BAKIS_CM = 40.0         # sapmanın ölçüldüğü mesafe: tampondan 40 cm ileri
+# Canlı doğruluk testi (12 Kasım): araç 7,5/17,5/27,5/37,5 cm konumlarında ölçüldü.
+# Ölçülen sapma (cm) -> gerçek sapma (cm) için 2. derece düzeltme:
+DUZELTME = (0.01196966, 1.00278813, -4.48246331)
+TOPHAT = 31             # ince parlak yapılar için filtre boyutu (px); 41-51 zemin lekelerini de yakalıyor
+
 def mask_lines(img):
     h,w=img.shape[:2]
     hls=cv2.cvtColor(img,cv2.COLOR_BGR2HLS); g=hls[:,:,1]; b=img.astype(np.int16); spread=b.max(2)-b.min(2)
     # top-hat: arka plana göre ince ve parlak yapılar (şerit çizgisi) kalır, geniş beyaz duvar/parlama gider
-    th=cv2.morphologyEx(g,cv2.MORPH_TOPHAT,cv2.getStructuringElement(cv2.MORPH_RECT,(31,31)))
+    th=cv2.morphologyEx(g,cv2.MORPH_TOPHAT,cv2.getStructuringElement(cv2.MORPH_RECT,(TOPHAT,TOPHAT)))
     m=((th>40)&(spread<55)).astype(np.uint8)*255   # beyaz = parlak + renksiz (turuncu kablo elenir)
     top,bot=int(h*0.58),int(h*0.90)
     roi=np.zeros_like(m); poly=np.array([[0,bot],[w,bot],[int(w*0.80),top],[int(w*0.20),top]])
     cv2.fillPoly(roi,[poly],255); m&=roi
     m=cv2.morphologyEx(m,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
-    # çok küçük ve çok kalın lekeleri at
     n,lab,st,_=cv2.connectedComponentsWithStats(m)
     keep=np.zeros_like(m)
     for i in range(1,n):
         x,y,ww,hh,a=st[i]
         if a>120 and hh>15: keep[lab==i]=255
     return keep,top,bot,poly
+
 def track(m,x,top,bot):
     xs=[];ys=[];nwin=10;wh=(bot-top)//nwin
     for i in range(nwin):
         y1=bot-(i+1)*wh; yy,xx=np.nonzero(m[y1:y1+wh,max(0,x-50):x+50])
         if len(xx)>20: x=int(xx.mean())+max(0,x-50); xs+=list(xx+max(0,x-50)); ys+=list(yy+y1)
     return (np.polyfit(ys,xs,2) if len(xs)>120 and np.ptp(ys)>40 else None)
+
+def zemine(f,top,bot,sx,sy):
+    """Görüntüdeki çizgiyi (x = f(y)) zemine çevirip X = a*Y + b doğrusu oturtur (cm)."""
+    yy=np.linspace(top,bot,25); xx=np.polyval(f,yy)
+    p=cv2.perspectiveTransform(np.stack([xx*sx,yy*sy],1).reshape(-1,1,2).astype(np.float32),H_ZEMIN).reshape(-1,2)
+    return np.polyfit(p[:,1],p[:,0],1)   # [a, b]
+
 def detect(img):
     h,w=img.shape[:2]; m,top,bot,poly=mask_lines(img)
+    sx,sy=KALIB_BOYUT[0]/w,KALIB_BOYUT[1]/h
     hist=cv2.GaussianBlur(m[int(h*0.72):bot].sum(0).astype(np.float32).reshape(1,-1),(41,1),0).ravel()
     peaks=[]
     for _ in range(2):
@@ -35,31 +61,42 @@ def detect(img):
         if hist[p]<255*8: break
         peaks.append(p); hist[max(0,p-120):p+120]=0
     lines=[f for f in (track(m,p,top,bot) for p in sorted(peaks)) if f is not None]
-    # aynı çizgiyi iki kez bulduysa birleştir
     if len(lines)==2:
         yy=np.linspace(top,bot,10); d=np.abs(np.polyval(lines[0],yy)-np.polyval(lines[1],yy))
         if d.max()<160: lines=[lines[0]]
-    yb,yt=bot,top+25; out=img.copy(); out[m>0]=(0,0,255)
+    out=img.copy(); out[m>0]=(0,0,255)
     cv2.polylines(out,[poly],True,(80,80,80),1)
     for f in lines:
         yy=np.arange(top,bot); cv2.polylines(out,[np.stack([np.polyval(f,yy),yy],1).astype(np.int32)],False,(0,255,0),4)
-    info={}
-    if len(lines)==2:
-        xb=[np.polyval(f,yb) for f in lines]; xt=[np.polyval(f,yt) for f in lines]
-        cb,ct,lp=np.mean(xb),np.mean(xt),abs(xb[1]-xb[0]); mode='2 cizgi'
-    elif len(lines)==1:
-        f=lines[0]; xb0=np.polyval(f,yb); lp=w*0.62   # tek çizgide şerit genişliği tahmini
-        s=1 if xb0<w/2 else -1                       # çizgi soldaysa merkez sağında
-        cb=xb0+s*lp/2; ct=np.polyval(f,yt)+s*lp*0.25; mode='1 cizgi'
+    info={}; half=LANE_M*100/2
+    zl=[zemine(f,top,bot,sx,sy) for f in lines]
+    if len(zl)==2:
+        a=(zl[0][0]+zl[1][0])/2; b=(zl[0][1]+zl[1][1])/2; mode='2 cizgi'
+        gen=abs((zl[1][0]-zl[0][0])*BAKIS_CM+zl[1][1]-zl[0][1])
+    elif len(zl)==1:
+        xa=zl[0][0]*BAKIS_CM+zl[0][1]; s=1 if xa<0 else -1   # çizgi soldaysa merkez sağında
+        a=zl[0][0]; b=zl[0][1]+s*half; mode='1 cizgi'; gen=None
     else: mode='serit yok'
-    if lines:
-        lat=(w/2-cb)/lp*LANE_M; head_rad=np.arctan2(ct-cb,yb-yt)   # PID için radyan; derece sadece ekran/CSV için
-        info=dict(mode=mode,lat_m=round(float(lat),3),head_rad=round(float(head_rad),4),head_deg=round(float(np.degrees(head_rad)),1))
-        cv2.line(out,(int(cb),yb),(int(ct),yt),(0,255,255),3)
-    cv2.line(out,(w//2,yb),(w//2,yb-40),(255,255,255),2)
-    t=mode+(f"  yanal {info['lat_m']:+.2f} m  aci {info['head_deg']:+.0f} deg" if info else "")
+    if zl:
+        xc=a*BAKIS_CM+b                      # şerit merkezinin BAKIS_CM ilerideki yanal konumu (cm)
+        ham=float(np.clip(-xc,-30,30))       # ham sapma (cm)
+        lat=float(np.polyval(DUZELTME,ham))/100.0   # (+) araç merkezin SAĞINDA, (-) SOLUNDA
+        head_rad=float(np.arctan(a))         # (+) şerit ileride sağa gidiyor
+        info=dict(mode=mode,lat_m=round(lat,3),head_rad=round(head_rad,4),head_deg=round(float(np.degrees(head_rad)),1))
+        if gen is not None: info['genislik_cm']=round(float(gen),1)
+        # şerit merkezini görüntüye geri çiz (sarı)
+        Hi=np.linalg.inv(H_ZEMIN); Y=np.linspace(30,90,20)
+        pts=cv2.perspectiveTransform(np.stack([a*Y+b,Y],1).reshape(-1,1,2).astype(np.float32),Hi).reshape(-1,2)
+        pts[:,0]/=sx; pts[:,1]/=sy; pts=pts[(pts[:,1]>=top)&(pts[:,1]<=h)]
+        if len(pts)>1: cv2.polylines(out,[pts.astype(np.int32)],False,(0,255,255),3)
+    # aracın ekseni (beyaz): zeminde X=0 doğrusu
+    Hi=np.linalg.inv(H_ZEMIN)
+    ax=cv2.perspectiveTransform(np.float32([[[0,35]],[[0,60]]]),Hi).reshape(-1,2); ax[:,0]/=sx; ax[:,1]/=sy
+    cv2.line(out,tuple(ax[0].astype(int)),tuple(ax[1].astype(int)),(255,255,255),2)
+    t=mode+(f"  yanal {info['lat_m']*100:+.1f} cm  aci {info['head_deg']:+.0f} deg" if info else "")
     cv2.rectangle(out,(0,h-34),(w,h),(0,0,0),-1); cv2.putText(out,t,(8,h-9),0,0.75,(0,255,255),2)
     return out,info
+
 if __name__=="__main__":
     ims=[]
     for f in sys.argv[2:]:
@@ -73,7 +110,7 @@ if __name__=="__main__":
 # lane_node.py icin: Sevval'in fonksiyonu
 # ------------------------------------------------------------------
 def seridi_bul(goruntu):
-    """Kamera karesinden serit hatasini hesaplar.
+    """Kamera karesinden serit hatasini hesaplar (kalibrasyonlu, kusbakisi).
 
     Girdi : goruntu -> numpy dizisi, BGR (cv_bridge 'bgr8'). BGRA gelirse de calisir.
     Cikti : (sapma_m, aci_rad, cizgi_sayisi)
@@ -91,4 +128,20 @@ def seridi_bul(goruntu):
     if not info:
         return 0.0, 0.0, 0
     cizgi = 2 if info['mode'] == '2 cizgi' else 1
-    return float(info['lat_m']), float(info['head_rad']), cizgi
+    lat, aci = float(info['lat_m']), float(info['head_rad'])
+    # Tek kare filtresi: bir onceki olcumden cok farkli tek kareler (kadraja giren biri,
+    # yansima) yok sayilir. Fark 3 kare ust uste surerse gercek degisim kabul edilir.
+    son = _FILTRE['son']
+    if son is not None and (abs(lat - son[0]) > SICRAMA_M or abs(aci - son[1]) > SICRAMA_RAD):
+        _FILTRE['red'] += 1
+        if _FILTRE['red'] <= MAX_RED:
+            return son[0], son[1], son[2]
+    _FILTRE['red'] = 0
+    _FILTRE['son'] = (lat, aci, cizgi)
+    return lat, aci, cizgi
+
+
+SICRAMA_M = 0.08      # bir karede 8 cm'den fazla yanal sicrama supheli
+SICRAMA_RAD = 0.21    # bir karede ~12 dereceden fazla aci sicramasi supheli
+MAX_RED = 3           # en fazla 3 kare ust uste yok sayilir (15 fps'te 0,2 s)
+_FILTRE = {'son': None, 'red': 0}
