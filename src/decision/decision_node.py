@@ -28,8 +28,16 @@ Calistirma (Jetson'da, ROS ortami acikken, proje klasorunde):
   python3 src/decision/decision_node.py
 Ayarlar (hizlar, esikler, PID sayilari, tus numaralari, kanal adlari):
   configs/autotrack.yaml
+
+PID sayilarini arac calisirken degistirmek (Esma, test surusleri icin):
+  ros2 param set /decision_node Kp 1.2
+  ros2 param set /decision_node Kd 0.3
+  ros2 param get /decision_node Kp
+  Baslangic degerleri yine configs/autotrack.yaml'dan gelir. Iyi sayilari
+  bulunca yaml'a yazin; ros2 param set ile verilen deger yeniden baslatinca kaybolur.
 """
 
+import math
 import os
 import sys
 
@@ -40,6 +48,7 @@ from geometry_msgs.msg import Vector3
 from vision_msgs.msg import Detection2DArray
 from ackermann_msgs.msg import AckermannDriveStamped
 from std_msgs.msg import String, Bool
+from rcl_interfaces.msg import SetParametersResult
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -52,6 +61,7 @@ from decision_core import DecisionCore              # noqa: E402
 from autotrack_config import load_config            # noqa: E402
 
 RATE_HZ = 20.0
+PID_PARAMS = ("Kp", "Ki", "Kd")
 
 
 class DecisionNode(Node):
@@ -70,6 +80,11 @@ class DecisionNode(Node):
             params=cfg["decision_core"],
         )
 
+        # PID sayilari ROS parametresi: arac durmadan ros2 param set ile ayarlanir
+        for name in PID_PARAMS:
+            self.declare_parameter(name, float(getattr(self.core.pid, name)))
+        self.add_on_set_parameters_callback(self._on_pid_params)
+
         self.create_subscription(Joy, topics["joy"], self._joy_cb, 10)
         self.create_subscription(Vector3, topics["lane_error"], self._lane_cb, 10)
         self.create_subscription(Vector3, topics["obstacle"], self._obstacle_cb, 10)
@@ -85,6 +100,29 @@ class DecisionNode(Node):
         self.last_state = None
         self.create_timer(1.0 / rate, self._tick)
         self.get_logger().info("Karar dugumu basladi. 'Basla' tusu bekleniyor.")
+
+    def _on_pid_params(self, params):
+        """ros2 param set ile gelen Kp/Ki/Kd'yi kontrol edip PID'e uygular."""
+        new = {}
+        for p in params:
+            if p.name not in PID_PARAMS:
+                continue
+            try:
+                value = float(p.value)
+            except (TypeError, ValueError):
+                return SetParametersResult(successful=False, reason="%s sayi olmali" % p.name)
+            if not math.isfinite(value) or value < 0.0:
+                return SetParametersResult(successful=False,
+                                           reason="%s 0 veya pozitif olmali" % p.name)
+            new[p.name] = value
+        if new:
+            for name, value in new.items():
+                setattr(self.core.pid, name, value)
+            # Eski integral/turev yeni sayilarla ani direksiyon sicramasi yapmasin
+            self.core.pid.reset()
+            self.get_logger().info("PID guncellendi: Kp=%.3f Ki=%.3f Kd=%.3f" % (
+                self.core.pid.Kp, self.core.pid.Ki, self.core.pid.Kd))
+        return SetParametersResult(successful=True)
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
