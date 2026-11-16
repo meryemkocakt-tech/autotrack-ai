@@ -22,6 +22,7 @@ import time
 
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
 from sensor_msgs.msg import Joy
 from geometry_msgs.msg import Vector3
@@ -58,8 +59,11 @@ class TelemetryNode(Node):
                                  lambda m: self.log.set(speed_out=m.drive.speed), 10)
         # FPS olcerler (FR-26)
         self.rates = {"camera": RateMeter(), "lane": RateMeter(), "detections": RateMeter()}
+        # Sensor QoS (BEST_EFFORT): buyuk kamera karesini RELIABLE dinlemek Foxy'de akisi
+        # takiyor (12 Kasim). lane_node ve detector_node ile ayni ayar.
         self.create_subscription(Image, tp["camera"],
-                                 lambda m: self.rates["camera"].tick(self._now()), 1)
+                                 lambda m: self.rates["camera"].tick(self._now()),
+                                 qos_profile_sensor_data)
         self.create_subscription(Vector3, tp["lane_error"], self._lane_cb, 10)
         self.create_subscription(Vector3, tp["obstacle"],
                                  lambda m: self.log.set(obstacle_m=m.x,
