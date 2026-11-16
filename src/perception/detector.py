@@ -8,7 +8,10 @@ detector_node.py bu dosyadaki iki fonksiyonu cagirir:
     detect(model, goruntu)   -> her karede; [(sinif_adi, skor, cx, cy, w, h), ...] dondurur
 
 Jetson'da PyTorch yok. Model TensorRT motoru (.engine) olarak calisir (NFR-01, NFR-03):
-    best.pt --(laptop)--> best.onnx --(Jetson, trtexec --fp16)--> best.engine
+    best.pt --(laptop)--> best_896x512.onnx --(Jetson, trtexec --fp16)--> best.engine
+Model 896x512 girisle disa aktarildi: ZED goruntusu kucultulmeden girer, kucuk levhalar
+daha uzaktan gorulur (16 Kasim olcumu: 640 giriste dur levhasi ~70 px'ten, 896'da ~45 px'ten).
+On islem girisi motorun kendi boyutundan okur; 640x640 motorla da calisir.
 Ayni dosya laptopta .onnx ile de calisir (onnxruntime); test icin.
 
 Kutular GELEN GORUNTUNUN pikseli cinsindendir (ZED su an 896x512 yayinliyor).
@@ -26,7 +29,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "common"))
 NMS_IOU = 0.45          # ayni nesneye cizilen ust uste kutulari birlestirme esigi
 DEFAULT_MIN_SCORE = 0.70
 DEFAULT_CONFIRM_FRAMES = 3   # FR-14: bir sinif ancak N kare ust uste gorulunce yayinlanir
-DEFAULT_MAX_BOX_FRAC = 0.90  # hem genisligi hem yuksekligi goruntunun %90'indan buyuk kutu atilir
+DEFAULT_MAX_BOX_AREA = 0.60  # alani goruntunun %60'indan buyuk kutu atilir (pistte levha bu kadar buyuk olmaz)
 
 
 # ----------------------------------------------------------------------------
@@ -118,7 +121,7 @@ def _nms(boxes, scores, iou_thr):
     return keep
 
 
-def postprocess(output, r, left, top, img_hw, class_names, min_score, max_box_frac=1.0):
+def postprocess(output, r, left, top, img_hw, class_names, min_score, max_box_area=1.0):
     """YOLOv8 ciktisi (1, 4+sinif, N) -> [(sinif_adi, skor, cx, cy, w, h)], goruntu pikseli."""
     pred = output[0].T                                  # (N, 4+sinif): cx, cy, w, h, sinif skorlari
     cls_scores = pred[:, 4:]
@@ -142,10 +145,10 @@ def postprocess(output, r, left, top, img_hw, class_names, min_score, max_box_fr
     out = []
     for i in keep:
         bx1, by1, bx2, by2 = boxes[i]
-        # Neredeyse tam ekran kutu: pistte hicbir levha/isik bu kadar buyuk gorunmez.
-        # Model karincali/bulanik goruntude tum ekrana "sign_speed_limit" diyebiliyor.
-        # Iki kenar birden esigi gecmeli: yakindaki yaya cok uzun ama tam ekran genis degildir.
-        if (bx2 - bx1) >= max_box_frac * img_hw[1] and (by2 - by1) >= max_box_frac * img_hw[0]:
+        # Ekranin cogunu kaplayan kutu: pistte hicbir levha/isik bu kadar buyuk gorunmez.
+        # Model karincali/bulanik goruntude ekranin ~%70'ine "sign_speed_limit" diyebiliyor.
+        # Alan esigi %60: kameraya cok yakin bir yaya bile (boyu ekran kadar, eni dar) ~%35'i gecmez.
+        if (bx2 - bx1) * (by2 - by1) >= max_box_area * img_hw[0] * img_hw[1]:
             continue
         out.append((class_names[int(cls_ids[i])], float(scores[i]),
                     float((bx1 + bx2) / 2), float((by1 + by2) / 2),
@@ -172,11 +175,11 @@ class TemporalFilter:
 # ----------------------------------------------------------------------------
 class Detector:
     def __init__(self, backend, class_names, min_score, confirm_frames,
-                 max_box_frac=DEFAULT_MAX_BOX_FRAC):
+                 max_box_area=DEFAULT_MAX_BOX_AREA):
         self.backend = backend
         self.class_names = class_names
         self.min_score = min_score
-        self.max_box_frac = max_box_frac
+        self.max_box_area = max_box_area
         self.filter = TemporalFilter(confirm_frames)
 
     def raw_detect(self, image):
@@ -187,16 +190,16 @@ class Detector:
             raise RuntimeError("Model %d sinif veriyor ama configs/classes.txt'de %d ad var"
                                % (n_cls, len(self.class_names)))
         return postprocess(output, r, left, top, image.shape[:2], self.class_names, self.min_score,
-                           self.max_box_frac)
+                           self.max_box_area)
 
     def detect(self, image):
         return self.filter.update(self.raw_detect(image))
 
 
 def load_model(model_path, class_names=None, min_score=None, confirm_frames=None,
-               max_box_frac=None):
+               max_box_area=None):
     """Model dosyasi yoksa None dondurur: dugum acilir, uyari verir, tespit yayinlamaz."""
-    if None in (class_names, min_score, confirm_frames, max_box_frac):
+    if None in (class_names, min_score, confirm_frames, max_box_area):
         from autotrack_config import load_config, project_path
         from perception_helpers import read_class_names
         cfg = load_config().get("detector", {})
@@ -207,8 +210,8 @@ def load_model(model_path, class_names=None, min_score=None, confirm_frames=None
             min_score = float(cfg.get("min_score", DEFAULT_MIN_SCORE))
         if confirm_frames is None:
             confirm_frames = int(cfg.get("confirm_frames", DEFAULT_CONFIRM_FRAMES))
-        if max_box_frac is None:
-            max_box_frac = float(cfg.get("max_box_frac", DEFAULT_MAX_BOX_FRAC))
+        if max_box_area is None:
+            max_box_area = float(cfg.get("max_box_area", DEFAULT_MAX_BOX_AREA))
 
     if not os.path.isfile(model_path):
         print("[detector] UYARI: model dosyasi yok: %s  -> tespit yapilmayacak" % model_path)
@@ -219,7 +222,7 @@ def load_model(model_path, class_names=None, min_score=None, confirm_frames=None
         backend = _TensorRTBackend(model_path)
     print("[detector] model yuklendi: %s  giris %sx%s  esik %.2f  N=%d"
           % (model_path, backend.input_hw[1], backend.input_hw[0], min_score, confirm_frames))
-    return Detector(backend, class_names, min_score, confirm_frames, max_box_frac)
+    return Detector(backend, class_names, min_score, confirm_frames, max_box_area)
 
 
 def detect(model, image):
