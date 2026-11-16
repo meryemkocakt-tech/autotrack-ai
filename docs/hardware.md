@@ -174,8 +174,8 @@ Sign convention: steering **positive = left**. Right turns are weaker, so curves
 | Item | Value |
 |---|---|
 | Tape width | 5.5 cm |
-| Lane width, inner edge to inner edge | **60 cm everywhere, including curves** |
-| Lane width, tape centre to tape centre | 65.5 cm (`LANE_M = 0.655`) |
+| Lane width, inner edge to inner edge | **≈ 62 cm everywhere, including curves** (measured 12 Nov; the plan said 60 cm) |
+| Lane width, tape centre to tape centre | **67.5 cm** (`LANE_M = 0.675`, measured with a tape measure on 12 Nov; calibrated camera: 67.7 cm) |
 | Curve radius (lane centre) | ≥ 1.0 m, 1.2–1.5 m preferred |
 
 Camera calibrated on 12 Nov (±2 cm, ≈ 50 ms per frame). `/lane_error`: positive = lane centre is to the **right** of the car.
