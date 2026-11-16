@@ -115,3 +115,4 @@ detector:
   model_path: models/best.engine   # modelin dosya yolu (proje klasorune gore)
   min_score: 0.70
   confirm_frames: 3                # FR-14: bir sinif N kare ust uste gorulunce yayinlanir
+  max_box_frac: 0.90               # genisligi VE yuksekligi goruntunun %90+ olan kutu atilir (tam ekran yanlis tespit)
