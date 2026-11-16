@@ -11,7 +11,7 @@ ON_ACI_RAD      = math.pi  # Aracin onu LiDAR'in hangi acisinda. Kayda gore 180 
 MIN_MESAFE_M    = 0.20     # Bundan yakin noktalar aracin kendi govdesi sayilir ve atilir
 MAX_BAKIS_M     = 3.0      # Onde bu kadar ileriye kadar bakilir
 ARAC_YARI_EN_M  = 0.20     # Aracin yari genisligi + pay (on koridor genisligi = 2 * bu)
-SERIT_EN_M      = 0.55     # Serit genisligi
+SERIT_EN_M      = 0.675    # Serit genisligi (serit_algilama.py LANE_M ile ayni, 12 Kasim olcumu)
 YAN_ARKA_M      = -0.30    # Yan serit kontrolu: aracin bu kadar arkasindan...
 YAN_ON_M        = 1.50     # ...bu kadar onune kadar
 MIN_NOKTA       = 3        # Bir seyi engel saymak icin gereken en az nokta sayisi
