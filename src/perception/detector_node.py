@@ -21,23 +21,21 @@ Betul'un yapacagi tek sey asagidaki kutuyu doldurmak.
 # tespit_et(model, goruntu) -> her karede cagrilir. Su listeyi dondurmeli:
 #     [(sinif_adi, skor, cx, cy, genislik, yukseklik), ...]
 #     sinif_adi: configs/classes.txt'deki adlar (ornek "light_red")
-#     skor: 0-1     cx, cy, genislik, yukseklik: piksel (goruntu 1280x720)
+#     skor: 0-1     cx, cy, genislik, yukseklik: piksel (gelen goruntu, ZED'den 896x512)
 #     Hicbir sey yoksa bos liste [] dondur.
 # 3 kare ust uste gorme filtresi (FR-14) senin fonksiyonunun icinde olmali.
 # -----------------------------------------------------------------------------
 
-# from detector import load_model, detect         # <- kendi dosya ve fonksiyon adlarin
+from detector import load_model, detect   # src/perception/detector.py (Betul)
 
 
 def modeli_yukle(model_yolu):
-    # return load_model(model_yolu)               # <- BURAYA KENDI FONKSIYONUNU CAGIR
-    return None                                   # <- baglayinca bu satiri sil
+    return load_model(model_yolu)       # model dosyasi yoksa None doner, dugum yine acilir
 
 
 def tespit_et(model, goruntu):
-    """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), 1280x720."""
-    # return detect(model, goruntu)               # <- BURAYA KENDI FONKSIYONUNU CAGIR
-    return None                                   # <- baglayinca bu satiri sil
+    """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), ZED'den 896x512."""
+    return detect(model, goruntu)       # 3 kare filtresi (FR-14) detector.py'nin icinde
 
 # =============================================================================
 # Bundan asagisi hazir.
@@ -49,6 +47,7 @@ import time    # noqa: E402
 
 import rclpy                                                   # noqa: E402
 from rclpy.node import Node                                    # noqa: E402
+from rclpy.qos import qos_profile_sensor_data                  # noqa: E402
 from sensor_msgs.msg import Image                              # noqa: E402
 from vision_msgs.msg import (Detection2DArray, Detection2D,    # noqa: E402
                              ObjectHypothesisWithPose)
@@ -69,7 +68,10 @@ class DetectorNode(Node):
         self.classes = read_class_names(project_path("configs/classes.txt"))
         self.model = modeli_yukle(project_path(self.cfg.get("model_path", "models/best.engine")))
 
-        self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb, 1)
+        # Sensor QoS (BEST_EFFORT): buyuk kamera karesi RELIABLE dinlenince Foxy'de akis
+        # takiliyor (12 Kasim canli test, lane_node ile ayni duzeltme). Hep en yeni kare islenir.
+        self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb,
+                                 qos_profile_sensor_data)
         self.pub = self.create_publisher(Detection2DArray, cfg["topics"]["detections"], 10)
         self.last_warning = ""
         self.frames, self.t_fps = 0, time.time()
