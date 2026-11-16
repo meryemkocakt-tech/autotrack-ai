@@ -27,7 +27,7 @@ from serit_algilama import seridi_bul
 
 
 def seridi_hesapla(goruntu):
-    """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), 1280x720."""
+    """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), ZED'den 896x512."""
     sapma, aci, cizgi = seridi_bul(goruntu)
     # seridi_bul: (+) arac merkezin SAGINDA. Sozlesme: (+) serit ortasi aracin SAGINDA.
     # Isaret SADECE burada cevrilir (Esma onayi); PID'e dokunulmaz.
@@ -43,6 +43,7 @@ import sys     # noqa: E402
 import rclpy                                  # noqa: E402
 from rclpy.node import Node                   # noqa: E402
 from sensor_msgs.msg import Image             # noqa: E402
+from rclpy.qos import qos_profile_sensor_data # noqa: E402
 from geometry_msgs.msg import Vector3         # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,8 +58,10 @@ class LaneNode(Node):
         super().__init__("lane_node")
         cfg = load_config()
         self.cfg = cfg["lane"]             # Sevval'in kendi ayarlari (configs/autotrack.yaml)
-        # depth=1: islem yavas kalirsa eski kareler birikmez, hep en yeni kare islenir
-        self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb, 1)
+        # Sensor QoS (BEST_EFFORT): ~1,8 MB'lik kamera karesi RELIABLE dinlenince
+        # Foxy'de akis takiliyordu (12 Kasim canli test). Kayipli mod hep en yeni kareyi alir.
+        self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb,
+                                 qos_profile_sensor_data)
         self.pub = self.create_publisher(Vector3, cfg["topics"]["lane_error"], 10)
         self.last_warning = ""
         self.get_logger().info("Serit dugumu basladi: %s -> %s"
