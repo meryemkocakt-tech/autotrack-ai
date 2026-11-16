@@ -59,12 +59,14 @@ decision:
   OBST_SLOW_EXIT: 1.20
   ENABLE_AVOID: false
   MIN_SCORE: 0.70
-  IMAGE_W: 1280
-  CLOSE_H_STOP_SIGN: 120
-  CLOSE_H_LIGHT: 80
-  CLOSE_H_PEDESTRIAN: 200
-  CLOSE_H_CROSSING_SIGN: 100
-  CLOSE_H_SPEED_SIGN: 100
+  IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
+  # CLOSE_H: kutu en az bu kadar piksel yuksekse "yakin". 1280x720'den 512/720 oraniyla
+  # cevrildi; Betul'le arac uzerinde kontrol edilecek.
+  CLOSE_H_STOP_SIGN: 85
+  CLOSE_H_LIGHT: 57
+  CLOSE_H_PEDESTRIAN: 142
+  CLOSE_H_CROSSING_SIGN: 71
+  CLOSE_H_SPEED_SIGN: 71
   CENTER_ZONE_RATIO: 0.25
   STOP_SIGN_WAIT: 3.0
   STOP_SIGN_IGNORE: 5.0

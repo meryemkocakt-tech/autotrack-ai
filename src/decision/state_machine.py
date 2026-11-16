@@ -47,16 +47,16 @@ PARAMS = {
     # o yuzden kapali. Kapaliyken arac engelin onunde durur.
     "ENABLE_AVOID": False,
 
-    # Tespitler (Meryem Betul). Goruntu 1280x720 piksel.
+    # Tespitler (Meryem Betul). Goruntu 896x512 piksel (ZED).
     "MIN_SCORE": 0.70,           # bundan az eminse yok say
-    "IMAGE_W": 1280,
+    "IMAGE_W": 896,
     # "Yakin" karari: kutunun yuksekligi (piksel) en az bu kadarsa.
     # TAHMINI degerler - arac gelince olculecek.
-    "CLOSE_H_STOP_SIGN": 120,
-    "CLOSE_H_LIGHT": 80,
-    "CLOSE_H_PEDESTRIAN": 200,
-    "CLOSE_H_CROSSING_SIGN": 100,
-    "CLOSE_H_SPEED_SIGN": 100,
+    "CLOSE_H_STOP_SIGN": 85,
+    "CLOSE_H_LIGHT": 57,
+    "CLOSE_H_PEDESTRIAN": 142,
+    "CLOSE_H_CROSSING_SIGN": 71,
+    "CLOSE_H_SPEED_SIGN": 71,
     # Yaya "seridin ortasinda" sayilir: kutu merkezi goruntunun orta yarisindaysa.
     "CENTER_ZONE_RATIO": 0.25,   # merkezden saga/sola goruntu genisliginin %25'i
 

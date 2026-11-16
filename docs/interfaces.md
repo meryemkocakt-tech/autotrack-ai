@@ -120,7 +120,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | `header.stamp` | Kameranın görüntüyü çektiği an |
 | `results[0].id` | Sınıf adı (metin), ör. `"sign_stop"` |
 | `results[0].score` | Emin olma oranı, 0–1 |
-| `bbox.center.x`, `bbox.center.y` | Kutunun merkezi, piksel (görüntü 1280×720) |
+| `bbox.center.x`, `bbox.center.y` | Kutunun merkezi, piksel (görüntü 896×512, ZED) |
 | `bbox.size_x`, `bbox.size_y` | Kutunun genişliği ve yüksekliği, piksel |
 
 **Sınıflar (ilk eğitim):**
