@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "common"))
 NMS_IOU = 0.45          # ayni nesneye cizilen ust uste kutulari birlestirme esigi
 DEFAULT_MIN_SCORE = 0.70
 DEFAULT_CONFIRM_FRAMES = 3   # FR-14: bir sinif ancak N kare ust uste gorulunce yayinlanir
+DEFAULT_MAX_BOX_FRAC = 0.90  # hem genisligi hem yuksekligi goruntunun %90'indan buyuk kutu atilir
 
 
 # ----------------------------------------------------------------------------
@@ -117,7 +118,7 @@ def _nms(boxes, scores, iou_thr):
     return keep
 
 
-def postprocess(output, r, left, top, img_hw, class_names, min_score):
+def postprocess(output, r, left, top, img_hw, class_names, min_score, max_box_frac=1.0):
     """YOLOv8 ciktisi (1, 4+sinif, N) -> [(sinif_adi, skor, cx, cy, w, h)], goruntu pikseli."""
     pred = output[0].T                                  # (N, 4+sinif): cx, cy, w, h, sinif skorlari
     cls_scores = pred[:, 4:]
@@ -141,6 +142,11 @@ def postprocess(output, r, left, top, img_hw, class_names, min_score):
     out = []
     for i in keep:
         bx1, by1, bx2, by2 = boxes[i]
+        # Neredeyse tam ekran kutu: pistte hicbir levha/isik bu kadar buyuk gorunmez.
+        # Model karincali/bulanik goruntude tum ekrana "sign_speed_limit" diyebiliyor.
+        # Iki kenar birden esigi gecmeli: yakindaki yaya cok uzun ama tam ekran genis degildir.
+        if (bx2 - bx1) >= max_box_frac * img_hw[1] and (by2 - by1) >= max_box_frac * img_hw[0]:
+            continue
         out.append((class_names[int(cls_ids[i])], float(scores[i]),
                     float((bx1 + bx2) / 2), float((by1 + by2) / 2),
                     float(bx2 - bx1), float(by2 - by1)))
@@ -165,10 +171,12 @@ class TemporalFilter:
 # detector_node.py'nin cagirdigi iki fonksiyon
 # ----------------------------------------------------------------------------
 class Detector:
-    def __init__(self, backend, class_names, min_score, confirm_frames):
+    def __init__(self, backend, class_names, min_score, confirm_frames,
+                 max_box_frac=DEFAULT_MAX_BOX_FRAC):
         self.backend = backend
         self.class_names = class_names
         self.min_score = min_score
+        self.max_box_frac = max_box_frac
         self.filter = TemporalFilter(confirm_frames)
 
     def raw_detect(self, image):
@@ -178,15 +186,17 @@ class Detector:
         if n_cls != len(self.class_names):
             raise RuntimeError("Model %d sinif veriyor ama configs/classes.txt'de %d ad var"
                                % (n_cls, len(self.class_names)))
-        return postprocess(output, r, left, top, image.shape[:2], self.class_names, self.min_score)
+        return postprocess(output, r, left, top, image.shape[:2], self.class_names, self.min_score,
+                           self.max_box_frac)
 
     def detect(self, image):
         return self.filter.update(self.raw_detect(image))
 
 
-def load_model(model_path, class_names=None, min_score=None, confirm_frames=None):
+def load_model(model_path, class_names=None, min_score=None, confirm_frames=None,
+               max_box_frac=None):
     """Model dosyasi yoksa None dondurur: dugum acilir, uyari verir, tespit yayinlamaz."""
-    if class_names is None or min_score is None or confirm_frames is None:
+    if None in (class_names, min_score, confirm_frames, max_box_frac):
         from autotrack_config import load_config, project_path
         from perception_helpers import read_class_names
         cfg = load_config().get("detector", {})
@@ -197,6 +207,8 @@ def load_model(model_path, class_names=None, min_score=None, confirm_frames=None
             min_score = float(cfg.get("min_score", DEFAULT_MIN_SCORE))
         if confirm_frames is None:
             confirm_frames = int(cfg.get("confirm_frames", DEFAULT_CONFIRM_FRAMES))
+        if max_box_frac is None:
+            max_box_frac = float(cfg.get("max_box_frac", DEFAULT_MAX_BOX_FRAC))
 
     if not os.path.isfile(model_path):
         print("[detector] UYARI: model dosyasi yok: %s  -> tespit yapilmayacak" % model_path)
@@ -207,7 +219,7 @@ def load_model(model_path, class_names=None, min_score=None, confirm_frames=None
         backend = _TensorRTBackend(model_path)
     print("[detector] model yuklendi: %s  giris %sx%s  esik %.2f  N=%d"
           % (model_path, backend.input_hw[1], backend.input_hw[0], min_score, confirm_frames))
-    return Detector(backend, class_names, min_score, confirm_frames)
+    return Detector(backend, class_names, min_score, confirm_frames, max_box_frac)
 
 
 def detect(model, image):
