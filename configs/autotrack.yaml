@@ -114,3 +114,4 @@ obstacle: {}
 detector:
   model_path: models/best.engine   # modelin dosya yolu (proje klasorune gore)
   min_score: 0.70
+  confirm_frames: 3                # FR-14: bir sinif N kare ust uste gorulunce yayinlanir
