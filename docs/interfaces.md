@@ -1,8 +1,8 @@
-# AutoTrack AI – Arayüz Belgesi (v0.4)
+# AutoTrack AI – Arayüz Belgesi (v0.5)
 
 **Sorumlu:** Meryem Nur Koçak (WP7, NFR-07)  
-**Tarih:** 10 Kasım 2026  
-**Durum:** v0.4. Ayar dosyası, aracı dosyalar ve yeni modlar eklendi (PR #2). "KARAR BEKLİYOR" yazan yerler hâlâ açık.  
+**Tarih:** 16 Kasım 2026  
+**Durum:** v0.5. Şevval ve Esma'nın cevaplarıyla açık sorular kapatıldı. Kalan tek açık konu kavşak bilgisi (FR-18).  
 
 Bu belge, araçtaki parçaların birbirine **hangi kanaldan, hangi bilgiyi, hangi birimle** gönderdiğini anlatır. Herkes kodunu bu belgeye göre yazar. Bir kanalın adı veya içeriği değişecekse önce bu belge güncellenir.
 
@@ -104,7 +104,7 @@ LiDAR kanalının adı henüz kayıtlarda görülmedi (muhtemelen `/scan`, `sens
 | `z` | `line_count` (0, 1, 2) |
 
   Vector3'te zaman damgası yok; karar düğümü mesajın geldiği anı kullanır. Şevval özel bir mesaj isterse sadece karar düğümündeki tek fonksiyon (`_lane_cb`) değişir.
-- **KARAR BEKLİYOR (Şevval):** Bu türü onaylıyor musun? Senin kodunda da artı sapma "şerit ortası sağda" mı?
+- **KARAR (Şevval, 16 Kasım):** Vector3 türü uygun. `seridi_bul` artı sapmayı "araç merkezin sağında" olarak verir; işaret sadece `lane_node.py`'nin kutusunda çevrilir (Esma'nın onayı). Böylece kanalda artı = şerit ortası sağda.
 - Çizgi sayısı 0 olunca PID direksiyonu düz (0 rad) döndürür ve hıza dokunmaz. Yavaşlatma ve durdurma karar düğümünün işidir.
 
 ### 3.2 `/autotrack/detections`: levha, ışık, yaya ✅
@@ -165,7 +165,8 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | `z` | `side_lane_free`: 1 = boş, 0 = dolu |
 
 - **Kural:** Önde hiçbir şey yoksa büyük bir değer gönder (ör. 10.0), mesaj göndermeyi bırakma. Mesaj 0,5 sn gelmezse karar düğümü aracı **durdurur**.
-- **KARAR BEKLİYOR (Şevval):** Bu türü onaylıyor musun? LiDAR filtresi senin düğümünde mi olacak?
+- **KARAR (Şevval, 16 Kasım):** Vector3 türü uygun. LiDAR filtresi (yakın hayalet noktalar, ön açı) Şevval'in `engel_tespiti.py` dosyasında.
+- **Araçta kontrol edilecek:** LiDAR aracın kendi parçalarını ~0,35 m'de görebiliyor, kod 0,20 m'den yakını atıyor. Önü boşken `x` 10.0 değil de 0,3–0,4 çıkarsa `MIN_MESAFE_M` yükseltilir (yoksa araç hiç kalkmaz).
 
 ### 3.4 `/autotrack/state`: aracın modu
 - **Gönderen:** Karar düğümü (Meryem Nur)
@@ -194,8 +195,8 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | LB | 4 | Basılı tutulduğu sürece manuel mod |
 | Start | 7 | "Başla": araç otonom sürüşe başlar |
 
-- Sıra numaraları tahmini. Araçta `ros2 topic echo /joy` ile kontrol edilecek. Değişirse başlatırken `lb_button:=` ve `start_button:=` ile verilir.
-- **KARAR BEKLİYOR (Esma):** "Başla" için Start tuşu uygun mu?
+- Numaralar araçta `ros2 topic echo /joy` ile kontrol edilecek. Değişirse sadece `configs/autotrack.yaml` → `joystick` bölümü değişir.
+- **KARAR (Esma, 16 Kasım):** Otonom Start (7) ile başlar, LB (4) basılıyken manuel. F1TENTH'in RB (5) "navigation deadman" tuşunun ayrıca basılı tutulması gerekip gerekmediği araçta kontrol edilecek.
 
 ### 3.8 Karar düğümünün güvenlik kuralları
 - Araç açılınca **durur** ve "Başla"yı bekler. LB bırakılınca da durur ve yeniden "Başla"yı bekler.
@@ -216,7 +217,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 - **Gönderen:** Şevval (şerit tarafı) · **Dinleyen:** Karar düğümü
 - **Mesaj türü:** `std_msgs/msg/Bool`. `true` = araç kavşağa geldi.
 - Karar düğümü dönüş levhasını hatırlar (`bekleyen donus: sol`), bu mesaj `true` gelince o yöne döner.
-- **KARAR BEKLİYOR (Şevval):** Kavşağı şerit kodundan anlamak mümkün mü (ör. çizgiler kesiliyor, yatay çizgi var)?
+- **AÇIK (Şevval, 16 Kasım):** Kavşak algılama henüz yok. Bu mesaj gelmediği sürece araç dönüş levhasını hatırlar ama dönmez; FR-18 araç testlerinden sonra ele alınacak.
 - Özet: `python3 src/telemetry/telemetry_summary.py <dosya.csv>` her moddaki süreyi ve her duruşun sebebini yazar.
 
 ---
@@ -235,11 +236,11 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 
 | Soru | Kime |
 |---|---|
-| `/lane_error` için geçici Vector3 türü uygun mu? | Şevval |
-| Şevval'in kodunda artı sapmanın anlamı | Şevval |
-| "Başla" tuşu (Start uygun mu?) | Esma |
-| Engel için geçici Vector3 türü uygun mu, LiDAR filtresinin yeri | Şevval |
-| Kavşağa gelindiğini `/autotrack/intersection` ile bildirebilir misin? (FR-18) | Şevval |
+| ~~`/lane_error` için geçici Vector3 türü uygun mu?~~ Uygun (16 Kasım) | Şevval |
+| ~~Şevval'in kodunda artı sapmanın anlamı~~ lane_node'da çevriliyor (16 Kasım) | Şevval |
+| ~~"Başla" tuşu (Start uygun mu?)~~ Start (7); RB araçta kontrol edilecek | Esma |
+| ~~Engel için Vector3 türü, LiDAR filtresinin yeri~~ Uygun, filtre Şevval'de (16 Kasım) | Şevval |
+| Kavşağa gelindiğini `/autotrack/intersection` ile bildirebilir misin? (FR-18) Henüz yok | Şevval |
 | Kalan sınıf adları (dönüş, park, yol çalışması) | Meryem Betül |
 | Tanıyıcının Jetson'daki gerçek hızı | Meryem Betül |
 
