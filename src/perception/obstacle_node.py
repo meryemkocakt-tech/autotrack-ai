@@ -44,6 +44,7 @@ import sys     # noqa: E402
 
 import rclpy                                  # noqa: E402
 from rclpy.node import Node                   # noqa: E402
+from rclpy.qos import qos_profile_sensor_data # noqa: E402
 from sensor_msgs.msg import LaserScan         # noqa: E402
 from geometry_msgs.msg import Vector3         # noqa: E402
 
@@ -59,7 +60,9 @@ class ObstacleNode(Node):
         super().__init__("obstacle_node")
         cfg = load_config()
         self.cfg = cfg["obstacle"]         # Sevval'in kendi ayarlari
-        self.create_subscription(LaserScan, cfg["topics"]["lidar"], self._scan_cb, 1)
+        # Sensor QoS (BEST_EFFORT): LiDAR surucusu hangi modda yayin yaparsa yapsin veri gelir.
+        self.create_subscription(LaserScan, cfg["topics"]["lidar"], self._scan_cb,
+                                 qos_profile_sensor_data)
         self.pub = self.create_publisher(Vector3, cfg["topics"]["obstacle"], 10)
         self.last_warning = ""
         self.get_logger().info("Engel dugumu basladi: %s -> %s"
