@@ -50,8 +50,8 @@ joystick:
 # Meryem Nur: durum makinesi (src/decision/state_machine.py)
 # ---------------------------------------------------------------------------
 decision:
-  SPEED_DRIVE: 0.50
-  SPEED_SLOW: 0.25
+  SPEED_DRIVE: 0.30        # ilk otonom deneme icin dusuk; duzgun giderse 0.50'ye cikar
+  SPEED_SLOW: 0.15         # SPEED_DRIVE'dan belirgin dusuk olsun ki yavaslama gorulsun
   SPEED_AVOID: 0.25
   OBST_STOP_ENTER: 0.50
   OBST_STOP_EXIT: 0.70
