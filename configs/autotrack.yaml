@@ -96,6 +96,7 @@ decision_core:
   DETECTION_TIMEOUT: 0.5
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
+  HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:

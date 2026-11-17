@@ -33,6 +33,7 @@ PID sayilarini arac calisirken degistirmek (Esma, test surusleri icin):
   ros2 param set /decision_node Kp 1.2
   ros2 param set /decision_node Kd 0.3
   ros2 param get /decision_node Kp
+  ros2 param set /decision_node heading_gain 0.2   (aci hatasinin katkisi, 0 = kapali)
   Baslangic degerleri yine configs/autotrack.yaml'dan gelir. Iyi sayilari
   bulunca yaml'a yazin; ros2 param set ile verilen deger yeniden baslatinca kaybolur.
 """
@@ -83,6 +84,7 @@ class DecisionNode(Node):
         # PID sayilari ROS parametresi: arac durmadan ros2 param set ile ayarlanir
         for name in PID_PARAMS:
             self.declare_parameter(name, float(getattr(self.core.pid, name)))
+        self.declare_parameter("heading_gain", float(self.core.p.get("HEADING_GAIN", 0.0)))
         self.add_on_set_parameters_callback(self._on_pid_params)
 
         self.create_subscription(Joy, topics["joy"], self._joy_cb, 10)
@@ -102,10 +104,10 @@ class DecisionNode(Node):
         self.get_logger().info("Karar dugumu basladi. 'Basla' tusu bekleniyor.")
 
     def _on_pid_params(self, params):
-        """ros2 param set ile gelen Kp/Ki/Kd'yi kontrol edip PID'e uygular."""
+        """ros2 param set ile gelen Kp/Ki/Kd ve heading_gain'i kontrol edip uygular."""
         new = {}
         for p in params:
-            if p.name not in PID_PARAMS:
+            if p.name not in PID_PARAMS + ("heading_gain",):
                 continue
             try:
                 value = float(p.value)
@@ -115,6 +117,10 @@ class DecisionNode(Node):
                 return SetParametersResult(successful=False,
                                            reason="%s 0 veya pozitif olmali" % p.name)
             new[p.name] = value
+        if "heading_gain" in new:
+            self.core.p["HEADING_GAIN"] = new.pop("heading_gain")
+            self.core.pid.reset()
+            self.get_logger().info("heading_gain = %.3f" % self.core.p["HEADING_GAIN"])
         if new:
             for name, value in new.items():
                 setattr(self.core.pid, name, value)
