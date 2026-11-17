@@ -16,9 +16,10 @@ H_ZEMIN = cv2.getPerspectiveTransform(KALIB_PIKSEL, KALIB_ZEMIN)
 
 LANE_M = 0.675          # şerit genişliği, bant ortasından ortasına (metreyle ölçüldü)
 BAKIS_CM = 40.0         # sapmanın ölçüldüğü mesafe: tampondan 40 cm ileri
-# Canlı doğruluk testi (12 Kasım): araç 7,5/17,5/27,5/37,5 cm konumlarında ölçüldü.
+# Canlı doğruluk testi (17 Kasım): araç 9,25/14,25/19,25/24,25/29,25 cm konumlarında ölçüldü (orta = 19,25).
+# 12 Kasım düzeltmesi (-4,5 cm sabit) bugünkü araçta ortada 4,4 cm hata veriyordu.
 # Ölçülen sapma (cm) -> gerçek sapma (cm) için 2. derece düzeltme:
-DUZELTME = (0.01196966, 1.00278813, -4.48246331)
+DUZELTME = (0.0, 1.11682, -0.84522)   # 17 Kasim: 5 noktali canli test (arac 29 cm, bant ortasina gore)
 TOPHAT = 31             # ince parlak yapılar için filtre boyutu (px); 41-51 zemin lekelerini de yakalıyor
 
 def mask_lines(img):
