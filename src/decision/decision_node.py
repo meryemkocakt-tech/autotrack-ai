@@ -72,7 +72,7 @@ class DecisionNode(Node):
         cfg = load_config()
         topics = cfg["topics"]
         self.lb_button = int(cfg["joystick"].get("lb_button", 4))
-        self.start_button = int(cfg["joystick"].get("start_button", 7))
+        self.start_button = int(cfg["joystick"].get("start_button", 9))
 
         self.core = DecisionCore(
             pid=PIDController(**cfg["pid"]),

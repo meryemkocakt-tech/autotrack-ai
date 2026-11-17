@@ -44,7 +44,7 @@ speed_limiter:
 # ---------------------------------------------------------------------------
 joystick:
   lb_button: 4            # basili = manuel
-  start_button: 7         # "basla"
+  start_button: 9         # "basla" (16 Kasim aracta olculdu, kumanda D modunda)
 
 # ---------------------------------------------------------------------------
 # Meryem Nur: durum makinesi (src/decision/state_machine.py)

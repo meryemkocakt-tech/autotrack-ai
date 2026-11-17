@@ -193,10 +193,11 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | Tuş | `buttons[]` sırası | Ne yapar |
 |---|---|---|
 | LB | 4 | Basılı tutulduğu sürece manuel mod |
-| Start | 7 | "Başla": araç otonom sürüşe başlar |
+| Start | 9 | "Başla": araç otonom sürüşe başlar (16 Kasım araçta ölçüldü, kumanda D modunda) |
 
 - Numaralar araçta `ros2 topic echo /joy` ile kontrol edilecek. Değişirse sadece `configs/autotrack.yaml` → `joystick` bölümü değişir.
-- **KARAR (Esma, 16 Kasım):** Otonom Start (7) ile başlar, LB (4) basılıyken manuel. F1TENTH'in RB (5) "navigation deadman" tuşunun ayrıca basılı tutulması gerekip gerekmediği araçta kontrol edilecek.
+- **KARAR (Esma, 16 Kasım):** Otonom Start ile başlar, LB (4) basılıyken manuel.
+- **Araçta görüldü (16 Kasım):** D modunda Start = 9 (7 değil). OpenZeka'nın joy_teleop deadman ayarı yüzünden otonom komutlar ancak Start **basılı tutulurken** geçiyor; bu bizim koddan değil. Demoda tek basışla mı çalışsın, ekip karar verecek.
 
 ### 3.8 Karar düğümünün güvenlik kuralları
 - Araç açılınca **durur** ve "Başla"yı bekler. LB bırakılınca da durur ve yeniden "Başla"yı bekler.
@@ -238,7 +239,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 |---|---|
 | ~~`/lane_error` için geçici Vector3 türü uygun mu?~~ Uygun (16 Kasım) | Şevval |
 | ~~Şevval'in kodunda artı sapmanın anlamı~~ lane_node'da çevriliyor (16 Kasım) | Şevval |
-| ~~"Başla" tuşu (Start uygun mu?)~~ Start (7); RB araçta kontrol edilecek | Esma |
+| ~~"Başla" tuşu (Start uygun mu?)~~ Start (9, araçta ölçüldü); basılı tutma gerekiyor, karar bekliyor | Esma |
 | ~~Engel için Vector3 türü, LiDAR filtresinin yeri~~ Uygun, filtre Şevval'de (16 Kasım) | Şevval |
 | Kavşağa gelindiğini `/autotrack/intersection` ile bildirebilir misin? (FR-18) Henüz yok | Şevval |
 | Kalan sınıf adları (dönüş, park, yol çalışması) | Meryem Betül |
