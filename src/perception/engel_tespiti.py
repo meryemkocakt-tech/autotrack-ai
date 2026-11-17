@@ -2,13 +2,26 @@
 Hazirlayan: Sevval Boyraz
 
 obstacle_node.py icin fonksiyon: engel_bul(scan)
+
+17 Kasim: 16 Kasim telemetrisine gore iki filtre eklendi.
+  * On koridor X_MIN_M'den baslar: LiDAR'in hemen yanindaki noktalar (arac govdesi,
+    tekerlek, kablo) engel sayilmaz. Surus sirasindaki kisa "engel cok yakin" duruslarinda
+    mesafe ortancasi 0,05 m idi; bunlar LiDAR'in yanindaki noktalar.
+  * Mesafe son ORTANCA_TARAMA taramanin ortancasidir: tek taramalik hayalet okuma
+    (ornegin [10, 0.05, 10]) yok sayilir. Durmak icin ayrica karar dugumunde 0,2 sn
+    onay var (kocak/obstacle-confirm); ikisi birlikte ~0,3 sn gecikme.
+  MIN_MESAFE_M bilerek 0,20'de birakildi: 0,40 yapilsaydi 0,40 m'den yakin GERCEK
+  bir engel kaybolur, arac tekrar kalkardi.
 """
 import math
+from collections import deque
+
 import numpy as np
 
 # --- Ayarlar (NFR-06: koda gomulu degil, burada) ---
 ON_ACI_RAD      = math.pi  # Aracin onu LiDAR'in hangi acisinda. Kayda gore 180 derece (LiDAR ters takili / TF yanlis).
 MIN_MESAFE_M    = 0.20     # Bundan yakin noktalar aracin kendi govdesi sayilir ve atilir
+X_MIN_M         = 0.15     # On koridor LiDAR'dan bu kadar ileride baslar (aracta LiDAR-tampon mesafesine gore ayarlanacak)
 MAX_BAKIS_M     = 3.0      # Onde bu kadar ileriye kadar bakilir
 ARAC_YARI_EN_M  = 0.20     # Aracin yari genisligi + pay (on koridor genisligi = 2 * bu)
 SERIT_EN_M      = 0.675    # Serit genisligi (serit_algilama.py LANE_M ile ayni, 12 Kasim olcumu)
@@ -16,6 +29,9 @@ YAN_ARKA_M      = -0.30    # Yan serit kontrolu: aracin bu kadar arkasindan...
 YAN_ON_M        = 1.50     # ...bu kadar onune kadar
 MIN_NOKTA       = 3        # Bir seyi engel saymak icin gereken en az nokta sayisi
 YOK_MESAFE_M    = 10.0     # Onde engel yoksa dondurulecek deger
+ORTANCA_TARAMA  = 3        # Mesafe son bu kadar taramanin ortancasi (1 = filtre kapali)
+
+_gecmis = deque(maxlen=ORTANCA_TARAMA)   # son taramalarin ham mesafeleri
 
 
 def _noktalar(ranges, angle_min, angle_increment):
@@ -25,6 +41,14 @@ def _noktalar(ranges, angle_min, angle_increment):
     x = r * np.cos(a)   # (+) ileri
     y = r * np.sin(a)   # (+) sol
     return x, y, gecerli
+
+
+def _ortanca(ham):
+    """Son ORTANCA_TARAMA taramanin ham mesafelerinin ortancasini dondurur."""
+    if _gecmis.maxlen != max(1, ORTANCA_TARAMA):   # ayar calisirken degistiyse
+        _gecmis.__init__(list(_gecmis), maxlen=max(1, ORTANCA_TARAMA))
+    _gecmis.append(ham)
+    return float(np.median(_gecmis))
 
 
 def engel_bul(scan, angle_min=None, angle_increment=None):
@@ -49,13 +73,14 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     toplam_on = np.count_nonzero(on_bolge)
     guvenilir = toplam_on > 0 and np.count_nonzero(on_bolge & gecerli) >= 0.5 * toplam_on
 
-    # On koridor: aracin genisligi kadar serit, MAX_BAKIS_M'e kadar
-    koridor = gecerli & (x > 0) & (x < MAX_BAKIS_M) & (np.abs(y) < ARAC_YARI_EN_M)
+    # On koridor: aracin genisligi kadar serit, X_MIN_M'den MAX_BAKIS_M'e kadar
+    koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y) < ARAC_YARI_EN_M)
     xs = np.sort(x[koridor])
     if len(xs) >= MIN_NOKTA:
-        mesafe = float(xs[MIN_NOKTA - 1])   # tek bir gurultu noktasina kanmamak icin 3. en yakin nokta
+        ham = float(xs[MIN_NOKTA - 1])   # tek bir gurultu noktasina kanmamak icin 3. en yakin nokta
     else:
-        mesafe = YOK_MESAFE_M
+        ham = YOK_MESAFE_M
+    mesafe = _ortanca(ham)
 
     # Sol yan serit (Turkiye'de sollama soldan)
     yan = gecerli & (x > YAN_ARKA_M) & (x < YAN_ON_M) & (y > ARAC_YARI_EN_M) & (y < ARAC_YARI_EN_M + SERIT_EN_M)
