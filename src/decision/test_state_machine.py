@@ -65,15 +65,25 @@ class TestEngel(unittest.TestCase):
     def test_05_engel_yaklasinca_yavaslar_cok_yakinda_durur(self):
         fsm = started_fsm()
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.8).state, SLOW_DOWN)
-        self.assertEqual(step(fsm, 1.1, obstacle_m=0.4).state, STOP)
+        self.assertEqual(step(fsm, 1.1, obstacle_m=0.4).state, SLOW_DOWN)  # once onaylanmali
+        self.assertEqual(step(fsm, 1.35, obstacle_m=0.4).state, STOP)
 
     def test_06_esikte_dur_kalk_yapmaz(self):
         fsm = started_fsm()
+        step(fsm, 0.7, obstacle_m=0.4)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4).state, STOP)
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.6).state, STOP)       # 0,5'i gecti ama 0,7 degil
         self.assertEqual(step(fsm, 1.2, obstacle_m=0.75).state, SLOW_DOWN)
         self.assertEqual(step(fsm, 1.3, obstacle_m=1.1).state, SLOW_DOWN)  # 1,0'i gecti ama 1,2 degil
         self.assertEqual(step(fsm, 1.4, obstacle_m=1.3).state, DRIVE)
+
+    def test_07b_tek_hayalet_okuma_durdurmaz(self):
+        # 16 Kasim: LiDAR 0,1-0,3 sn'lik hayalet okumalarla araci durduruyordu.
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.36).state, SLOW_DOWN)  # yavaslar, durmaz
+        self.assertEqual(step(fsm, 1.1, obstacle_m=10.0).state, DRIVE)      # hayalet gitti
+        self.assertEqual(step(fsm, 1.2, obstacle_m=0.36).state, SLOW_DOWN)  # sayac bastan
+        self.assertEqual(step(fsm, 1.45, obstacle_m=0.36).state, STOP)      # 0,25 sn ust uste: dur
 
     def test_07_guvenilmez_olcum_yok_sayilir(self):
         fsm = started_fsm()
@@ -82,8 +92,10 @@ class TestEngel(unittest.TestCase):
 
     def test_08_kacis_kapaliyken_durur_acikken_kacar(self):
         fsm = started_fsm()
+        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state, STOP)
         fsm = started_fsm(ENABLE_AVOID=True)
+        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state,
                          AVOID_OBSTACLE)
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.4, side_lane_free=False).state, STOP)

@@ -57,6 +57,7 @@ decision:
   OBST_STOP_EXIT: 0.70
   OBST_SLOW_ENTER: 1.00
   OBST_SLOW_EXIT: 1.20
+  OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
   ENABLE_AVOID: false
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)

@@ -155,7 +155,8 @@ def main():
         ("Kırmızıda durdu, yeşilde devam etti (FR-16)",
          state_at(10.0) == "STOP" and state_at(13.05) == "DRIVE"),
         ("Dur levhasında 3 saniye bekledi (FR-17)", abs(stop_length(17.9, 22) - 3.0) < 0.11),
-        ("Engelin önünde durdu", state_at(25.0) == "STOP" and state_at(27.05) == "DRIVE"),
+        ("Engelde önce yavaşladı, 0,2 sn sonra durdu", state_at(25.0) == "SLOW_DOWN"
+         and state_at(25.3) == "STOP" and state_at(27.05) == "DRIVE"),
         ("LB'ye basılınca manuele geçti, bırakınca durdu",
          state_at(30.0) == "MANUAL_OVERRIDE" and state_at(31.0) == "STOP"),
         ("Şerit kaybolunca önce yavaşladı, sonra durdu",

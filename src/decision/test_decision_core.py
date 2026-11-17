@@ -76,7 +76,9 @@ class TestKararDugumu(unittest.TestCase):
         core = started_core(pid)
         before = pid.resets
         all_sensors(core, 0.05, lateral=0.10, obstacle=0.3)
-        c = core.step(0.05)
+        core.step(0.05)
+        all_sensors(core, 0.30, lateral=0.10, obstacle=0.3)   # engel onay suresi (0,2 sn) doldu
+        c = core.step(0.30)
         self.assertEqual((c.state, c.speed, c.steering), (STOP, 0.0, 0.0))
         self.assertGreater(pid.resets, before)
 

@@ -42,6 +42,7 @@ PARAMS = {
     "OBST_STOP_EXIT": 0.70,
     "OBST_SLOW_ENTER": 1.00,
     "OBST_SLOW_EXIT": 1.20,
+    "OBST_CONFIRM_S": 0.2,      # engel bu kadar sn ust uste yakin kalmadan DURMA (beklerken yavaslar)
 
     # Engelden kacis. Yan seride gecis manevrasini henuz kimse yazmadi;
     # o yuzden kapali. Kapaliyken arac engelin onunde durur.
@@ -164,6 +165,7 @@ class DecisionFSM:
 
         # Hafizada tutulanlar (karar gecmise bagli oldugu icin)
         self.obstacle_level = "clear"    # "clear", "slow", "stop"
+        self.obst_close_since = None     # engel ne zamandan beri durma mesafesinde
         self.lane_last_seen = None       # cizginin en son goruldugu an
         self.stop_sign_until = -1.0      # dur levhasinda bu ana kadar bekle
         self.stop_sign_ignore_until = -1.0
@@ -196,16 +198,26 @@ class DecisionFSM:
         d = inp.obstacle_m
         p = self.p
         lvl = self.obstacle_level
+        # Durmak icin engel OBST_CONFIRM_S boyunca ust uste yakin kalmali. 16 Kasim: LiDAR'in
+        # 0,1-0,3 sn'lik hayalet okumalari araci ~150 kez durdurdu. Beklerken arac yavaslar.
+        if d < p["OBST_STOP_ENTER"]:
+            if self.obst_close_since is None:
+                self.obst_close_since = inp.t
+            # d <= 0: engel bilgisi hic gelmiyor (decision_core 0.0 koyar) -> beklemeden dur
+            stop_now = d <= 0.0 or inp.t - self.obst_close_since >= p["OBST_CONFIRM_S"]
+        else:
+            self.obst_close_since = None
+            stop_now = False
         if lvl == "stop":
             if d > p["OBST_STOP_EXIT"]:
                 lvl = "clear" if d > p["OBST_SLOW_EXIT"] else "slow"
         elif lvl == "slow":
-            if d < p["OBST_STOP_ENTER"]:
+            if stop_now:
                 lvl = "stop"
             elif d > p["OBST_SLOW_EXIT"]:
                 lvl = "clear"
         else:
-            if d < p["OBST_STOP_ENTER"]:
+            if stop_now:
                 lvl = "stop"
             elif d < p["OBST_SLOW_ENTER"]:
                 lvl = "slow"
