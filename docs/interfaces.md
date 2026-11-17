@@ -211,7 +211,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 ### 3.9 Telemetri dosyası (FR-26)
 - **Yazan:** Telemetri düğümü (Meryem Nur), `src/telemetry/telemetry_node.py`
 - Her sürüş için `~/autotrack_logs/run_YYYY-MM-DD_HHMMSS.csv`, saniyede 10 satır.
-- Sütunlar: `t_s, state, reasons, manual, speed_cmd, steering_cmd, speed_out, lateral_error_m, line_count, obstacle_m, obstacle_valid, detections, odom_speed_mps, camera_fps, lane_fps, detections_fps, detection_latency_ms`
+- Sütunlar: `t_s, state, reasons, manual, speed_cmd, steering_cmd, speed_out, lateral_error_m, heading_error_rad, line_count, obstacle_m, obstacle_valid, detections, odom_speed_mps, camera_fps, lane_fps, detections_fps, detection_latency_ms`
 - Gecikme, tanıyıcının mesajına kameranın zaman damgasını koymasıyla ölçülür (aracı dosya bunu yapıyor).
 
 ### 3.10 `/autotrack/intersection`: kavşak bilgisi (FR-18)
