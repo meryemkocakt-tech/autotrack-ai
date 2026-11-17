@@ -140,6 +140,7 @@ class Inputs:
     obstacle_valid: bool = True            # olcum guvenilir mi
     side_lane_free: bool = False           # yan serit bos mu
     at_intersection: bool = False          # kavsaga gelindi mi (Sevval, FR-18)
+    remote_stop: Optional[str] = None      # Driver Station durdurdu mu; doluysa sebep yazisi
     detections: List[Detection] = field(default_factory=list)
 
 
@@ -287,7 +288,12 @@ class DecisionFSM:
             self.started = False   # LB birakilinca tekrar "basla" beklenir
             return self._set(MANUAL_OVERRIDE, None, ["joystick LB basili"])
 
-        # 2) Basla komutu.
+        # 2) Driver Station (laptop) durdurduysa: dur ve yeniden "basla" bekle.
+        if inp.remote_stop:
+            self.started = False
+            return self._set(STOP, 0.0, [inp.remote_stop])
+
+        # 3) Basla komutu.
         if inp.start_pressed:
             self.started = True
             self.parked = False

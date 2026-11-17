@@ -175,5 +175,70 @@ class TestKararDugumu(unittest.TestCase):
         self.assertGreaterEqual(c.steering, -0.34)
 
 
+class TestDriverStation(unittest.TestCase):
+    """Laptoptaki Driver Station: 0 bagli degil, 1 Disable, 2 Enable, 3 Teleop."""
+
+    def ready_core(self):
+        core = DecisionCore(FakePID())
+        all_sensors(core, 0.0)
+        core.step(0.0)
+        return core
+
+    def run_ds(self, core, t, value):
+        all_sensors(core, t)
+        core.on_ds(t, value)
+        return core.step(t)
+
+    def test_ds_01_enable_basla_sayilir(self):
+        core = self.ready_core()
+        self.assertEqual(self.run_ds(core, 0.05, 1).state, STOP)
+        self.assertEqual(self.run_ds(core, 0.10, 2).state, DRIVE)
+        self.assertEqual(self.run_ds(core, 0.15, 2).state, DRIVE)
+
+    def test_ds_02_disable_durdurur_joystick_start_calismaz(self):
+        core = self.ready_core()
+        self.run_ds(core, 0.05, 1)
+        self.run_ds(core, 0.10, 2)
+        c = self.run_ds(core, 0.15, 1)
+        self.assertEqual((c.state, c.speed), (STOP, 0.0))
+        self.assertIn("Driver Station: Disable", c.reasons)
+        core.on_joy(0.20, lb_pressed=False, start_pressed=True)   # Disable'dayken Start
+        self.assertEqual(self.run_ds(core, 0.20, 1).state, STOP)
+
+    def test_ds_03_baglanti_koparsa_durur(self):
+        core = self.ready_core()
+        self.run_ds(core, 0.05, 1)
+        self.run_ds(core, 0.10, 2)
+        all_sensors(core, 0.80)                    # 0,7 sn Driver Station mesaji yok
+        c = core.step(0.80)
+        self.assertEqual(c.state, STOP)
+        self.assertIn("Driver Station baglantisi koptu", c.reasons)
+
+    def test_ds_04_uygulama_kapaninca_durur(self):
+        core = self.ready_core()
+        self.run_ds(core, 0.05, 1)
+        self.run_ds(core, 0.10, 2)
+        self.assertEqual(self.run_ds(core, 0.15, 0).state, STOP)
+
+    def test_ds_05_teleop_modunda_otonom_surmez_lb_yine_onde(self):
+        core = self.ready_core()
+        c = self.run_ds(core, 0.05, 3)
+        self.assertEqual((c.state, c.speed), (STOP, 0.0))
+        core.on_joy(0.10, lb_pressed=True, start_pressed=False)
+        c = self.run_ds(core, 0.10, 3)
+        self.assertEqual(c.state, MANUAL_OVERRIDE)
+        self.assertFalse(c.publish)
+
+    def test_ds_06_uygulama_yokken_eskisi_gibi_joystick(self):
+        core = started_core()
+        all_sensors(core, 0.05)
+        self.assertEqual(core.step(0.05).state, DRIVE)
+
+    def test_ds_07_bozuk_deger_yok_sayilir(self):
+        core = self.ready_core()
+        self.run_ds(core, 0.05, 2)
+        self.assertEqual(self.run_ds(core, 0.10, 7).state, DRIVE)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

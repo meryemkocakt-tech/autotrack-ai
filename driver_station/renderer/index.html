@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' http: https: data: blob:; connect-src 'self' http: https:; media-src 'self' data:">
+  <title>AutoTrack Driver Station</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:,">
+</head>
+<body data-conn="disconnected" data-enabled="false">
+
+  <!-- Ust bar: baglanti ve kanal durumlari -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <div>
+        <div class="brand-name">AutoTrack</div>
+        <div class="brand-sub">Driver Station</div>
+      </div>
+    </div>
+    <div class="indicators" id="indicators"></div>
+    <div class="topbar-right">
+      <div class="target" id="target" title="Bağlantı ayarları">
+        <span class="target-label">ARAÇ</span>
+        <span class="target-addr" id="targetAddr">—</span>
+      </div>
+      <div class="metric"><span class="metric-k">PING</span><span class="metric-v" id="ping">—</span></div>
+      <div class="metric"><span class="metric-k">SAAT</span><span class="metric-v" id="clock">—</span></div>
+      <button class="icon-btn" id="settingsBtn" title="Ayarlar">⚙</button>
+    </div>
+  </header>
+
+  <main class="layout">
+
+    <!-- Sol: kontrol, batarya, kayit -->
+    <aside class="col col-left">
+      <section class="panel control">
+        <div class="panel-title">Sürüş Modu</div>
+        <div class="mode-switch" id="modeSwitch">
+          <button class="mode-btn" data-mode="auto"><span class="mode-ico">◎</span>OTONOM</button>
+          <button class="mode-btn" data-mode="teleop"><span class="mode-ico">✥</span>TELEOP</button>
+        </div>
+        <div class="mode-hint" id="modeHint">Araç şeridi kendisi takip eder.</div>
+
+        <div class="robot-state" id="robotState">
+          <div class="rs-label">ROBOT</div>
+          <div class="rs-value" id="rsValue">BAĞLANTI YOK</div>
+          <div class="rs-timer" id="enabledTimer">00:00.0</div>
+        </div>
+
+        <div class="enable-row">
+          <button class="big-btn enable" id="enableBtn">
+            <span class="big-btn-main">ENABLE</span>
+            <span class="big-btn-sub">[ ] \ birlikte</span>
+          </button>
+        </div>
+        <button class="big-btn disable" id="disableBtn">
+          <span class="big-btn-main">DISABLE</span>
+          <span class="big-btn-sub">SPACE · ENTER</span>
+        </button>
+        <div class="control-msg" id="controlMsg"></div>
+      </section>
+
+      <section class="panel battery" id="batteryPanel">
+        <div class="panel-title">Sürüş Aküsü <span class="muted" id="batCells">3S</span></div>
+        <div class="bat-main">
+          <div class="bat-volt"><span id="batVolt">—</span><small>V</small></div>
+          <div class="bat-pct" id="batPct">—</div>
+        </div>
+        <div class="bat-bar"><div class="bat-fill" id="batFill"></div>
+          <div class="bat-tick" style="left:21.4%"></div><div class="bat-tick" style="left:35.7%"></div></div>
+        <div class="bat-foot"><span id="batCell">— V/hücre</span><span id="batNote">veri yok</span></div>
+        <svg class="bat-spark" id="batSpark" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
+      </section>
+
+    </aside>
+
+    <!-- Orta: kamera -->
+    <section class="col col-center">
+      <div class="camera" id="camera">
+        <img id="camImg" alt="">
+        <canvas id="camOverlay"></canvas>
+        <div class="cam-empty" id="camEmpty">
+          <div class="cam-empty-ico">◉</div>
+          <div id="camEmptyText">Kamera bekleniyor</div>
+        </div>
+        <div class="cam-badge" id="camBadge">—</div>
+        <div class="cam-meta" id="camMeta">— Hz</div>
+        <div class="cam-reasons" id="camReasons"></div>
+        <div class="lane-ruler" id="laneRuler">
+          <div class="lr-scale"><span>-30</span><span>-15</span><span>0</span><span>+15</span><span>+30 cm</span></div>
+          <div class="lr-track"><div class="lr-center"></div><div class="lr-marker" id="laneMarker"></div></div>
+        </div>
+      </div>
+      <div class="banner" id="banner"></div>
+    </section>
+
+    <!-- Sag: telemetri -->
+    <aside class="col col-right">
+      <section class="panel tele">
+        <div class="panel-title">Hareket</div>
+        <div class="kv-grid">
+          <div class="kv"><span class="k">Komut hızı</span><span class="v" id="speedCmd">—</span></div>
+          <div class="kv"><span class="k">Çıkış hızı</span><span class="v" id="speedOut">—</span></div>
+          <div class="kv"><span class="k">Ölçülen hız</span><span class="v" id="speedOdom">—</span></div>
+          <div class="kv"><span class="k">Joystick</span><span class="v joy" id="joyState">—</span></div>
+        </div>
+        <div class="steer">
+          <svg viewBox="0 0 200 112" class="steer-svg">
+            <path d="M20 100 A80 80 0 0 1 180 100" class="steer-arc"/>
+            <path d="M20 100 A80 80 0 0 1 180 100" class="steer-arc-val" id="steerArc"/>
+            <line x1="100" y1="100" x2="100" y2="30" class="steer-needle" id="steerNeedle"/>
+            <circle cx="100" cy="100" r="6" class="steer-hub"/>
+            <text x="22" y="111" class="steer-lbl">SOL</text><text x="160" y="111" class="steer-lbl">SAĞ</text>
+          </svg>
+          <div class="steer-val"><span id="steerVal">—</span><small>direksiyon</small></div>
+        </div>
+      </section>
+
+      <section class="panel tele">
+        <div class="panel-title">Şerit</div>
+        <div class="kv-grid">
+          <div class="kv"><span class="k">Yanal sapma</span><span class="v" id="laneLat">—</span></div>
+          <div class="kv"><span class="k">Açı</span><span class="v" id="laneHead">—</span></div>
+          <div class="kv"><span class="k">Çizgi</span><span class="v" id="laneLines">—</span></div>
+        </div>
+      </section>
+
+      <section class="panel tele">
+        <div class="panel-title">Engel (LiDAR)</div>
+        <div class="obst">
+          <div class="obst-val"><span id="obstVal">—</span><small>m</small></div>
+          <div class="obst-bar">
+            <div class="obst-zone stop"></div><div class="obst-zone slow"></div>
+            <div class="obst-fill" id="obstFill"></div>
+          </div>
+          <div class="obst-scale"><span>0</span><span>0,5</span><span>1,0</span><span>2 m+</span></div>
+        </div>
+      </section>
+
+      <section class="panel tele">
+        <div class="panel-title">Tespitler</div>
+        <div class="chips" id="detChips"><span class="muted">—</span></div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- Alt: olaylar ve on kontrol -->
+  <footer class="dock">
+    <div class="tabs">
+      <button class="tab active" data-tab="log">Olaylar</button>
+      <button class="tab" data-tab="health">Ön Kontrol</button>
+      <div class="tab-spacer"></div>
+      <div class="rec" title="ros2 bag kaydı (scripts/record.sh), ~/bags altına">
+        <span class="rec-k">KAYIT</span>
+        <input id="recName" class="input rec-name" value="surus" spellcheck="false" maxlength="40">
+        <button class="btn small rec-btn" id="recBtn"><span class="rec-dot"></span><span id="recLabel">Başlat</span></button>
+        <span class="rec-status" id="recStatus"></span>
+      </div>
+      <span class="sep"></span>
+      <button class="btn small" id="logClear">Temizle</button>
+      <button class="btn small" id="logSave">Kaydet</button>
+    </div>
+    <div class="tab-body active" id="tab-log"><div class="log" id="log"></div></div>
+    <div class="tab-body" id="tab-health"><div class="health" id="health"></div></div>
+  </footer>
+
+  <!-- Ayarlar -->
+  <div class="modal" id="settingsModal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">Bağlantı ve Ayarlar <button class="icon-btn" id="settingsClose">✕</button></div>
+      <label class="field"><span>Araç adresi (Jetson IP)</span>
+        <input class="input" id="setHost" spellcheck="false"></label>
+      <label class="field"><span>Port</span><input class="input" id="setPort" type="number"></label>
+      <div class="presets">
+        <button class="btn small" data-preset="192.168.137.48">Jetson (Ethernet)</button>
+        <button class="btn small" data-preset="127.0.0.1">Demo (bu bilgisayar)</button>
+      </div>
+      <label class="check"><input type="checkbox" id="setSound"> Uyarı sesleri</label>
+      <label class="check"><input type="checkbox" id="setOverlay"> Kamerada tespit kutularını çiz</label>
+      <div class="modal-foot">
+        <span class="muted">Demo: <code>python3 src/bridge/ds_bridge_node.py --demo</code></span>
+        <button class="btn primary" id="settingsSave">Kaydet ve bağlan</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

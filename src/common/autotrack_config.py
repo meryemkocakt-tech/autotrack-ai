@@ -25,7 +25,8 @@ def load_config(path=None) -> dict:
         cfg = yaml.safe_load(f) or {}
     # Bos birakilan bolumler sozluk olsun
     for key in ("topics", "pid", "speed_limiter", "joystick", "decision",
-                "decision_core", "telemetry", "lane", "obstacle", "detector"):
+                "decision_core", "telemetry", "lane", "obstacle", "detector",
+                "driver_station"):
         if cfg.get(key) is None:
             cfg[key] = {}
     return cfg

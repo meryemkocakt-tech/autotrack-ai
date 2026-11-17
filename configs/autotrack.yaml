@@ -21,6 +21,7 @@ topics:
   reasons: /autotrack/reasons
   drive_raw: /drive_raw
   drive: /drive
+  ds_control: /autotrack/ds_control   # Driver Station -> karar dugumu (0-3, decision_core.py)
 
 # ---------------------------------------------------------------------------
 # Esma: PID direksiyon (src/control/pid_controller.py)
@@ -97,6 +98,7 @@ decision_core:
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
   HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
+  DS_TIMEOUT: 0.5         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur)
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:
@@ -118,3 +120,16 @@ detector:
   min_score: 0.70
   confirm_frames: 3                # FR-14: bir sinif N kare ust uste gorulunce yayinlanir
   max_box_area: 0.60               # alani goruntunun %60+ olan kutu atilir (karincali/bulanik goruntude ekran boyu yanlis tespit)
+
+# ---------------------------------------------------------------------------
+# Meryem Nur: Driver Station koprusu (src/bridge/ds_bridge_node.py, driver_station/)
+# Laptoptaki uygulama Jetson'a http://<jetson-ip>:<port> ile baglanir.
+# ---------------------------------------------------------------------------
+driver_station:
+  port: 5805                # FRC'deki gibi; laptop uygulamasinda da ayni port
+  heartbeat_timeout: 0.5    # uygulamadan bu kadar sn ses gelmezse "baglanti koptu" -> Disable
+  camera_fps: 15            # laptopa gonderilen kamera hizi (en fazla)
+  camera_quality: 60        # JPEG kalitesi (0-100); dusuk = daha az gecikme
+  camera_width: 896         # gonderilen goruntu genisligi (kucultmek gecikmeyi azaltir)
+  battery_topic: /sensors/core   # VESC durum mesaji (3S surus akusu); aracta dogrulanacak
+  battery_cells: 3
