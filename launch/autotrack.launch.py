@@ -57,4 +57,8 @@ def generate_launch_description():
 
         # Meryem Betul (WP3): taniyici -> /autotrack/detections
         node("perception/detector_node.py"),
+
+        # Meryem Nur (WP7): Driver Station koprusu -> laptoptaki uygulama (port 5805)
+        # Uygulama bagli degilse hicbir sey degistirmez; joystick eskisi gibi calisir.
+        node("bridge/ds_bridge_node.py"),
     ])

@@ -1,0 +1,33 @@
+{
+  "name": "autotrack-driver-station",
+  "productName": "AutoTrack Driver Station",
+  "version": "1.0.0",
+  "description": "AutoTrack AI araci icin FRC tarzi Driver Station (Mac + Windows)",
+  "main": "main.js",
+  "author": "AutoTrack AI (IKU)",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win",
+    "dist": "electron-builder --mac --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "tr.edu.iku.autotrack.ds",
+    "productName": "AutoTrack Driver Station",
+    "files": ["main.js", "preload.js", "renderer/**/*"],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }]
+    },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

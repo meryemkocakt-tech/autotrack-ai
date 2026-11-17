@@ -221,6 +221,22 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 - **AÇIK (Şevval, 16 Kasım):** Kavşak algılama henüz yok. Bu mesaj gelmediği sürece araç dönüş levhasını hatırlar ama dönmez; FR-18 araç testlerinden sonra ele alınacak.
 - Özet: `python3 src/telemetry/telemetry_summary.py <dosya.csv>` her moddaki süreyi ve her duruşun sebebini yazar.
 
+### 3.11 `/autotrack/ds_control`: Driver Station (laptop uygulaması)
+- **Gönderen:** Driver Station köprüsü (Meryem Nur), `src/bridge/ds_bridge_node.py` · **Dinleyen:** Karar düğümü
+- **Mesaj türü:** `std_msgs/msg/UInt8`, saniyede 20 kez.
+
+| Değer | Anlamı | Karar düğümü ne yapar |
+|---|---|---|
+| 0 | Uygulama bağlı değil | Hiçbir şey; joystick kuralları eskisi gibi |
+| 1 | Bağlı, **Disable** | Durur. Joystick Start'ı da aracı başlatamaz |
+| 2 | Bağlı, **Enable** (Otonom) | Enable'a basıldığı an "Başla" sayılır |
+| 3 | Bağlı, **Enable** (Teleop) | Otonom durur; araç joystick (LB) ile sürülür |
+
+- Uygulama Enable'dayken bağlantı koparsa araç durur: uygulama 0,5 sn ses vermezse köprü 0 gönderir; köprü de çökerse mesaj kesilir ve karar düğümü 0,5 sn sonra durur (`DS_TIMEOUT`).
+- LB her zaman en öncelikli: Driver Station ne derse desin LB basılıyken manuel.
+- Motora giden zincir değişmedi: öncelik seçici (ackermann_mux) hâlâ Start'ın basılı tutulmasını istiyorsa, laptoptan Enable tek başına aracı hareket ettirmez.
+- Uygulama: `driver_station/` (Electron, Mac + Windows). Ayrıntı: `driver_station/README.md`.
+
 ---
 
 ## 4. Ortak kurallar
@@ -258,7 +274,7 @@ Not: Dönüş (FR-18), park (FR-21) ve yol çalışması modları karar düğüm
 ./scripts/stop_autotrack.sh       # durdur
 ```
 
-Bu betik `launch/autotrack.launch.py`'yi **laptop bağlantısından bağımsız** açar (NFR-05). MobaXterm/SSH koparsa araç sürmeye devam eder; kayıt `~/autotrack_logs/launch_latest.log`'da. Açılanlar: hız sınırlayıcı, karar düğümü, telemetri, şerit, engel, tanıyıcı.
+Bu betik `launch/autotrack.launch.py`'yi **laptop bağlantısından bağımsız** açar (NFR-05). MobaXterm/SSH koparsa araç sürmeye devam eder; kayıt `~/autotrack_logs/launch_latest.log`'da. Açılanlar: hız sınırlayıcı, karar düğümü, telemetri, şerit, engel, tanıyıcı, Driver Station köprüsü (port 5805).
 
 Engel düğümü olmadan denemek için: `configs/autotrack.yaml` → `decision_core` → `REQUIRE_OBSTACLE: false`.
 

@@ -233,3 +233,7 @@ log/
 *.db3
 *.mcap
 rosbag2_*/
+
+# Driver Station (Electron)
+driver_station/node_modules/
+driver_station/dist/

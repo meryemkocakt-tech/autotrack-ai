@@ -1,0 +1,114 @@
+# AutoTrack Driver Station
+
+FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygulaması. Laptoptan aracı izler ve Enable/Disable eder.
+
+**Sorumlu:** Meryem Nur Koçak (WP7)
+
+## Neler var
+
+- **Enable / Disable:** Disable her zaman çalışır. Enable, karar motoruna "Başla" demektir.
+- **Otonom / Teleop modları:** Mod sadece Disable'dayken değişir (FRC'deki gibi).
+- **Canlı kamera:** Görüntünün üstünde aracın modu, duruş sebepleri ve şerit sapma cetveli var. Tanıyıcının kutuları da piksel boylarıyla çizilir; CLOSE_H eşiklerini ayarlarken işe yarar.
+- **Sürüş aküsü (3S):** Voltaj, yüzde ve hücre başı voltaj gösterilir, son 2 dakikanın grafiği çizilir.
+  - Hücre başı 3,75 V'un altında sarı, 3,6 V'un altında kırmızı ve yanıp söner.
+  - Kritik seviyede sesli uyarı verir.
+- **Durum barları:**
+  - Bağlantı, Robot Kodu (FRC'deki "No Robot Code" gibi) ve Joystick
+  - Kamera, LiDAR, şerit, engel ve tanıyıcı (her biri kaç Hz)
+  - Ping ve saat
+- **Hareket paneli:** komut hızı, çıkış hızı, ölçülen hız, direksiyon göstergesi, LB/Start tuşları.
+- **Şerit ve engel:** yanal sapma, açı, çizgi sayısı; engel mesafesi 0,5 m ve 1,0 m bölgeleriyle.
+- **Olay kaydı:** mod değişimleri, bağlantı ve uyarılar. Tek tuşla .txt olarak kaydedilir.
+- **Ön Kontrol sekmesi** (pist günü listesi):
+  - Saat ve disk
+  - Model dosyası
+  - Her kanal geliyor mu
+  - `REQUIRE_OBSTACLE`, Start tuşu, hızlar, PID ayarları
+- **Kayıt düğmesi:** `scripts/record.sh` ile rosbag kaydını başlatır ve durdurur.
+- **Sesli uyarılar:** Enable, Disable, bağlantı kopması ve kritik akü için.
+- **Saha ayarları:** Ekran uyumaz. Pencere arkadayken de bağlantı sinyali kesilmez.
+
+## Güvenlik kuralları
+
+1. Uygulama açılınca araç **Disable**'dadır.
+2. **Space** ya da **Enter** = Disable. Pencere seçiliyken her an çalışır. Enter, yazı kutusundayken bile çalışır.
+3. Enable için ekrandaki ENABLE düğmesine basın ya da **[ ] \\** tuşlarına aynı anda basın.
+4. Uygulama saniyede 10 kez Jetson'a "buradayım" der. **0,5 sn ses gelmezse araç Disable olur.** Laptop kapanırsa, kablo çıkarsa ya da uygulama donarsa da aynısı olur. Bağlantı geri gelince tekrar Enable'a basmak gerekir.
+5. Köprü düğümü çökerse karar düğümü 0,5 sn sonra kendisi durur (`DS_TIMEOUT`).
+6. **Joystick LB her şeyden önce gelir.** Uygulama ne derse desin LB basılıyken araç manueldedir.
+7. Uygulama motora doğrudan komut göndermez. Komut zinciri değişmedi: karar düğümü → hız sınırlayıcı (0,6 m/s tavan) → öncelik seçici → motor.
+
+> **Bilinen kısıt:** OpenZeka'nın öncelik seçicisi otonom komutları ancak joystick'te Start **basılı tutulurken** geçiriyor (16 Kasım'da görüldü). Bu ayar değişmedikçe laptoptan Enable tek başına aracı hareket ettirmez, Start'ı da basılı tutmak gerekir. Disable ise her zaman durdurur.
+
+## Nasıl çalışır
+
+```
+Laptop (Electron uygulaması)            Jetson
+  arayüz  ── HTTP / SSE / MJPEG ──>  ds_bridge_node.py ── /autotrack/ds_control ──> karar düğümü
+                                        │  (kamera, durum, batarya, kanalları dinler)
+```
+
+Laptopta ROS yok, o yüzden Jetson'da küçük bir **köprü düğümü** var: `src/bridge/ds_bridge_node.py`. Sadece Python'un kendi kütüphanesini kullanıyor, ek kurulum gerektirmiyor. Köprünün sunduğu adresler:
+
+| Adres | Ne |
+|---|---|
+| `GET /api/events` | Saniyede 10 durum mesajı (Server-Sent Events) |
+| `GET /stream.mjpg` | Canlı kamera (MJPEG, 15 FPS, düşük gecikme) |
+| `GET /api/health` | Ön kontrol listesi |
+| `POST /api/heartbeat` | "Buradayım" sinyali (saniyede 10) |
+| `POST /api/command` | `enable`, `disable`, `mode` |
+| `POST /api/record` | Kayıt başlat/durdur |
+| `GET /` | Aynı arayüz tarayıcıda (telefon/tablet dahil) |
+
+Karar düğümüne giden değerler `docs/interfaces.md` 3.11'de anlatılıyor.
+
+### Kod düzeni (`renderer/js`)
+
+| Dosya | Görevi |
+|---|---|
+| `store.js` | Tek durum kaynağı. Görünümler sadece okur |
+| `connection.js` | Köprüyle konuşma: SSE, heartbeat, komutlar, yeniden bağlanma |
+| `views/*.js` | Ekranın her bölümü ayrı dosyada: durum barları, kontrol, kamera, batarya, telemetri, olaylar, ön kontrol |
+| `app.js` | Butonlar, klavye, ayarlar → komutlar |
+| `settings.js` | IP/port ayarları (her bilgisayarda kendi) |
+| `sound.js` | Uyarı sesleri (dosya gerektirmez) |
+
+## Kurulum ve çalıştırma
+
+### 1. Jetson'da köprü
+`./scripts/start_autotrack.sh` köprüyü diğer düğümlerle birlikte açar (port 5805). Tek başına açmak için:
+```
+python3 src/bridge/ds_bridge_node.py
+```
+Ayarlar `configs/autotrack.yaml` → `driver_station` bölümünde: port, kamera FPS/kalite/genişlik, batarya kanalı.
+
+### 2. Laptopta uygulama
+[Node.js LTS](https://nodejs.org) kurulu olmalı. Sonra:
+```
+cd driver_station
+npm install
+npm start
+```
+Sağ üstteki ⚙ menüsünden araç adresini girin: Jetson için `192.168.137.48`, port `5805`.
+
+### Araç olmadan deneme (demo)
+Laptopta, proje klasöründe ayrı bir terminalde:
+```
+python3 src/bridge/ds_bridge_node.py --demo
+```
+Uygulamada ⚙ → **Demo (bu bilgisayar)** seçin. Sahte araç verisi gelir: şeritte sürüş, dur tabelası, engel, LB ve azalan akü. Kamera görüntüsü için `pip install opencv-python numpy` gerekir.
+
+Uygulamayı kurmadan da bakılabilir: köprü çalışırken tarayıcıda `http://<adres>:5805` açılır.
+
+### Kurulum dosyası üretmek
+```
+npm run dist:mac    # Mac: dist/*.dmg (Apple Silicon + Intel)
+npm run dist:win    # Windows: dist/*.exe
+```
+Mac kurulum dosyası Mac'te, Windows kurulum dosyası Windows'ta üretilir.
+
+## Araçta doğrulanacaklar
+- [ ] Batarya kanalı: `ros2 topic list | grep sensors`. VESC `/sensors/core` yayınlıyor mu, `vesc_msgs` kurulu mu? Değilse batarya paneli "VESC verisi yok" der, gerisi çalışır.
+- [ ] Jetson'da 5805 portu açık mı? Laptoptan `http://192.168.137.48:5805/api/status` tarayıcıda açılmalı.
+- [ ] Bağlantı kopma testi: tekerlekler havadayken Enable → Ethernet kablosunu çıkar → araç 0,5 sn içinde durmalı.
+- [ ] Kamera gecikmesi: kameranın önünde el sallayıp ekranla karşılaştırın. Gecikme fazlaysa `camera_width: 640` ya da `camera_quality: 50` yapın.

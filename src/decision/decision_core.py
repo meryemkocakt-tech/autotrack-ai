@@ -10,6 +10,14 @@ ROS'la konusan kisim decision_node.py'dedir; o dosya sadece mesajlari acip buray
 verir ve buradan cikan komutu /drive_raw'a yazar. Boylece butun mantik ROS
 olmadan test edilebilir (test_decision_core.py).
 
+Driver Station (laptop uygulamasi, src/bridge/ds_bridge_node.py) /autotrack/ds_control
+kanalindan tek bir sayi gonderir:
+      0 = uygulama bagli degil   -> sadece joystick kurallari gecerli (eskisi gibi)
+      1 = bagli, Disable         -> arac durur, joystick Start'i da calistiramaz
+      2 = bagli, Enable          -> Enable'a basildigi an "basla" sayilir
+      3 = bagli, Teleop modu     -> otonom durur, arac joystick (LB) ile surulur
+  Uygulama Enable'dayken baglanti koparsa (0'a duserse ya da mesaj kesilirse) arac durur.
+
 Guvenlik kurallari:
   - Bir sensorden belli bir sure bilgi gelmezse "bilgi yok" sayilir:
       serit bilgisi yoksa   -> serit kayip sayilir (yavasla, sonra dur)
@@ -41,7 +49,12 @@ CORE_PARAMS = {
     # Isaret (Sevval): aci (+) = serit ileride SAGA donuyor -> saga donmeli,
     # yanal (+) = serit ortasi aracin SAGINDA -> saga donmeli. Ikisi ayni yonde toplanir.
     "HEADING_GAIN": 0.0,
+    # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
+    "DS_TIMEOUT": 0.5,
 }
+
+# Driver Station kanalindaki sayilar (src/bridge/ds_bridge_core.py ile ayni)
+DS_NONE, DS_DISABLED, DS_ENABLED, DS_TELEOP = 0, 1, 2, 3
 
 
 @dataclass
@@ -75,6 +88,8 @@ class DecisionCore:
         self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
         self.detections = None      # (t, [Detection, ...])
         self.intersection = None    # (t, bool)  FR-18, Sevval
+        self.ds = None              # (t, deger)  Driver Station, yukaridaki 0-3
+        self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
 
     # ---- kanallardan gelen bilgiler -----------------------------------------
     def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool) -> None:
@@ -102,6 +117,24 @@ class DecisionCore:
 
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
+
+    def on_ds(self, t: float, value: int) -> None:
+        if value in (DS_NONE, DS_DISABLED, DS_ENABLED, DS_TELEOP):
+            self.ds = (t, int(value))
+
+    def _ds_step(self, t: float):
+        """Driver Station'dan bu adimda gelen komut: (basla_mi, durdurma_sebebi)."""
+        now = DS_NONE
+        if self.ds is not None and t - self.ds[0] <= self.p["DS_TIMEOUT"]:
+            now = self.ds[1]
+        prev, self.ds_prev = self.ds_prev, now
+        if now == DS_DISABLED:
+            return False, "Driver Station: Disable"
+        if now == DS_TELEOP:
+            return False, "Driver Station: Teleop modu (joystick LB ile surun)"
+        if now == DS_NONE and prev == DS_ENABLED:
+            return False, "Driver Station baglantisi koptu"
+        return now == DS_ENABLED and prev != DS_ENABLED, None
 
     def _pid_error(self, lateral, heading):
         """PID'e giden hata: yanal sapma + HEADING_GAIN x aci hatasi (Esma).
@@ -144,10 +177,13 @@ class DecisionCore:
                     and t - self.intersection[0] <= p["INTERSECTION_TIMEOUT"]
                     and self.intersection[1])
 
+        ds_start, ds_stop = self._ds_step(t)
+
         decision = self.fsm.update(Inputs(
             t=t,
             manual=self.manual,
-            start_pressed=self.start_pressed,
+            start_pressed=self.start_pressed or ds_start,
+            remote_stop=ds_stop,
             line_count=line_count,
             obstacle_m=obstacle_m,
             obstacle_valid=obstacle_valid,
