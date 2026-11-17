@@ -34,9 +34,9 @@ class FakePID:
         self.resets += 1
 
 
-def all_sensors(core, t, lateral=0.0, lines=2, obstacle=3.0, dets=None):
+def all_sensors(core, t, lateral=0.0, lines=2, obstacle=3.0, dets=None, heading=0.0):
     """Butun sensorlerden o anda taze bilgi gelmis gibi yap."""
-    core.on_lane(t, lateral, 0.0, lines)
+    core.on_lane(t, lateral, heading, lines)
     core.on_obstacle(t, obstacle, True, False)
     core.on_detections(t, dets or [])
 
@@ -132,6 +132,37 @@ class TestKararDugumu(unittest.TestCase):
         c = core.step(0.10)
         self.assertEqual(c.state, "TURN")
         self.assertAlmostEqual(c.steering, 0.30)        # PID degil, sabit sola donus
+
+    # ---- aci hatasi (HEADING_GAIN, Esma) ------------------------------------
+    def test_12_aci_kazanci_sifirsa_eskisi_gibi(self):
+        core = started_core()                  # HEADING_GAIN varsayilan 0
+        all_sensors(core, 0.05, lateral=0.0, heading=0.2)
+        self.assertEqual(core.step(0.05).steering, 0.0)
+
+    def test_13_serit_ileride_saga_donuyorsa_saga_doner(self):
+        core = started_core(HEADING_GAIN=0.5)
+        all_sensors(core, 0.05, lateral=0.0, heading=0.2)   # arac ortada, viraj saga
+        c = core.step(0.05)
+        self.assertAlmostEqual(c.steering, -0.1)            # eksi = saga
+        all_sensors(core, 0.10, lateral=0.0, heading=-0.2)  # viraj sola
+        self.assertGreater(core.step(0.10).steering, 0.0)
+
+    def test_14_aci_ve_yanal_toplanir(self):
+        core = started_core(HEADING_GAIN=0.5)
+        all_sensors(core, 0.05, lateral=0.1, heading=0.2)
+        self.assertAlmostEqual(core.step(0.05).steering, -0.2)   # -(0.1 + 0.5*0.2)
+
+    def test_15_bozuk_aci_yok_sayilir(self):
+        core = started_core(HEADING_GAIN=0.5)
+        for bad in (float("nan"), float("inf"), None):
+            all_sensors(core, 0.05, lateral=0.1, heading=bad)
+            self.assertAlmostEqual(core.step(0.05).steering, -0.1)
+
+    @unittest.skipIf(PIDController is None, "Esma'nin PID'i bu dalda yok")
+    def test_16_gercek_pid_ile_viraj_yonu(self):
+        core = started_core(PIDController(), HEADING_GAIN=0.3)
+        all_sensors(core, 0.05, lateral=0.0, heading=0.3)
+        self.assertLess(core.step(0.05).steering, 0.0)
 
     @unittest.skipIf(PIDController is None, "Esma'nin PID'i bu dalda yok")
     def test_10_gercek_pid_ile_yon(self):

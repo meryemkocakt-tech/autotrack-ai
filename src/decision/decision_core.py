@@ -35,6 +35,12 @@ CORE_PARAMS = {
     # Sevval'in engel dugumu henuz yok. Arac gelip engel dugumu olmadan
     # denemek gerekirse bu False yapilir (o zaman engel bilgisi yokken durmaz).
     "REQUIRE_OBSTACLE": True,
+    # Esma: aci hatasinin PID hatasina katkisi (metre / radyan).
+    # PID'e giden hata = yanal_sapma + HEADING_GAIN x aci_hatasi
+    # 0 = eskisi gibi sadece yanal sapma. Viraji erken gormek icin 0.1-0.3 denenir.
+    # Isaret (Sevval): aci (+) = serit ileride SAGA donuyor -> saga donmeli,
+    # yanal (+) = serit ortasi aracin SAGINDA -> saga donmeli. Ikisi ayni yonde toplanir.
+    "HEADING_GAIN": 0.0,
 }
 
 
@@ -97,6 +103,16 @@ class DecisionCore:
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
 
+    def _pid_error(self, lateral, heading):
+        """PID'e giden hata: yanal sapma + HEADING_GAIN x aci hatasi (Esma).
+        Aci bozuk/eksikse ya da kazanc 0 ise sadece yanal sapma kullanilir."""
+        if lateral is None:
+            return None
+        k = self.p.get("HEADING_GAIN", 0.0)
+        if not _ok(k) or k == 0.0 or not _ok(heading):
+            return lateral
+        return lateral + float(k) * float(heading)
+
     # ---- her adimda karar ---------------------------------------------------
     def step(self, t: float) -> Command:
         p = self.p
@@ -104,9 +120,10 @@ class DecisionCore:
 
         # Serit
         lateral = None
+        heading = None
         line_count = 0
         if self.lane is not None and t - self.lane[0] <= p["LANE_TIMEOUT"]:
-            _, lateral, _, line_count = self.lane
+            _, lateral, heading, line_count = self.lane
         else:
             extra.append("serit bilgisi gelmiyor")
 
@@ -158,7 +175,7 @@ class DecisionCore:
                            True, reasons)
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
-        steering = self.pid.compute(lateral, line_count, t)
+        steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t)
         if not _ok(steering):
             self.pid.reset()
             return Command(decision.state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
