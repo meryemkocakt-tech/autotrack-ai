@@ -1,6 +1,7 @@
 #!/bin/bash
 # AutoTrack AI - test surusu kayit betigi (WP8)
-# Kullanim:  ./record.sh [isim]      ornek: ./record.sh pid_kp15
+# Kullanim:  ./scripts/record.sh [isim]   ornek: ./scripts/record.sh pid_kp15
+# Once:      python3 scripts/kamera_sikistir.py   (ayri terminalde, kamera kaydi icin)
 # Durdurma:  pkill -INT -f "ros2 bag record"
 # SSH koparsa kayit devam eder (nohup).
 
@@ -19,16 +20,25 @@ if [ "$DOLU" -ge 85 ]; then
   exit 1
 fi
 
-# Sikistirilmis kamera konusu varsa onu, yoksa kamerasiz kaydet
+# Kamera: ZED surucusu sikistirilmis konu yayinlamiyor (16 Kasim'da goruldu).
+# Bunun yerine scripts/kamera_sikistir.py -> /autotrack/camera/compressed kullanilir.
+KONU_LISTESI=$(ros2 topic list)
 KAMERA=""
-if ros2 topic list | grep -q "/zed2/zed_node/rgb/image_rect_color/compressed"; then
+if echo "$KONU_LISTESI" | grep -qx "/autotrack/camera/compressed"; then
+  KAMERA="/autotrack/camera/compressed"
+elif echo "$KONU_LISTESI" | grep -qx "/zed2/zed_node/rgb/image_rect_color/compressed"; then
   KAMERA="/zed2/zed_node/rgb/image_rect_color/compressed"
 else
   echo "UYARI: Sikistirilmis kamera konusu yok, kamera KAYDEDILMEYECEK."
-  echo "       Ham goruntu diski hizla doldurur; kontrol: ros2 topic list | grep compressed"
+  echo "       Once baska bir terminalde calistirin: python3 scripts/kamera_sikistir.py"
+  read -r -p "Kamerasiz devam edilsin mi? (e/h) " CEVAP
+  [ "$CEVAP" = "e" ] || exit 1
 fi
 
-KONULAR="/scan /joy /odom /tf /tf_static /ackermann_cmd /drive_raw /drive /teleop /lane_error $KAMERA"
+# Karar dugumunun durum ve sebep kanallari da kaydedilsin (neden durdu sorusu icin)
+EK="/autotrack/state /autotrack/reasons /autotrack/obstacle /autotrack/detections"
+
+KONULAR="/scan /joy /odom /tf /tf_static /ackermann_cmd /drive_raw /drive /teleop /lane_error $EK $KAMERA"
 
 nohup ros2 bag record -o "$KLASOR" $KONULAR > ~/bags/son_kayit.log 2>&1 &
 
