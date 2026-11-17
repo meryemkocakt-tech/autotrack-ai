@@ -82,7 +82,7 @@ class TelemetryNode(Node):
 
     def _lane_cb(self, m: Vector3):
         self.rates["lane"].tick(self._now())
-        self.log.set(lateral_error_m=m.x, line_count=int(round(m.z)))
+        self.log.set(lateral_error_m=m.x, heading_error_rad=m.y, line_count=int(round(m.z)))
 
     def _det_cb(self, msg: Detection2DArray):
         now = self._now()

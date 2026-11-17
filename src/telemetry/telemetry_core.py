@@ -24,6 +24,7 @@ COLUMNS = [
     "steering_cmd",     # /drive_raw direksiyon (PID)
     "speed_out",        # /drive hiz (Esma'nin sinirlayicisindan sonra)
     "lateral_error_m",  # /lane_error (Sevval)
+    "heading_error_rad",  # /lane_error y: serit acisi, radyan (heading_gain ayari icin)
     "line_count",       # /lane_error (Sevval)
     "obstacle_m",       # /autotrack/obstacle (Sevval)
     "obstacle_valid",   # /autotrack/obstacle (Sevval)
