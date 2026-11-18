@@ -89,7 +89,7 @@ def run_ros(cfg, hub):
             self.create_subscription(AckermannDriveStamped, tp["drive"], lambda m: hub.update(
                 "drive", speed_out=m.drive.speed), 10)
             self.create_subscription(Odometry, tp["odom"], lambda m: hub.update(
-                "odom", odom_speed=m.twist.twist.linear.x), 10)
+                "odom", odom_speed=m.twist.twist.linear.x), sd)
             self._battery()
             self.ds_pub = self.create_publisher(UInt8, tp.get("ds_control", "/autotrack/ds_control"), 10)
             self.create_timer(0.05, lambda: self.ds_pub.publish(UInt8(data=hub.control.value())))
