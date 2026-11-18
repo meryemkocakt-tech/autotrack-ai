@@ -17,6 +17,7 @@ import { mountCamera, renderCamera, setOverlay } from "./views/camera.js";
 import { renderTelemetry } from "./views/telemetry.js";
 import { mountLog, renderLog } from "./views/log.js";
 import { setHealthVisible } from "./views/health.js";
+import { mountConnect, renderConnect } from "./views/connect.js";
 
 const $ = (id) => document.getElementById(id);
 let settings = loadSettings();
@@ -135,6 +136,16 @@ function init() {
   mountStatus();
   mountCamera();
   mountLog();
+  mountConnect({
+    settings: () => settings,
+    connected: (host) => {
+      // Bulunan adresi kaydet ki bir dahaki sefere ilk o denensin
+      const changed = host !== settings.host || settings.port !== 5805;
+      settings = { ...settings, host, port: 5805 };
+      saveSettings(settings);
+      applySettings(changed || store.conn.status !== "connected");
+    },
+  });
 
   $("enableBtn").addEventListener("click", doEnable);
   $("disableBtn").addEventListener("click", doDisable);
@@ -168,6 +179,7 @@ function init() {
     renderTelemetry(st);
     renderRecord(st);
     renderLog(st);
+    renderConnect(st);
   });
 
   window.addEventListener("beforeunload", disableOnExit);
