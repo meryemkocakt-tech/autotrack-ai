@@ -52,6 +52,33 @@ def zemine(f,top,bot,sx,sy):
     p=cv2.perspectiveTransform(np.stack([xx*sx,yy*sy],1).reshape(-1,1,2).astype(np.float32),H_ZEMIN).reshape(-1,2)
     return np.polyfit(p[:,1],p[:,0],1)   # [a, b]
 
+# --- Cizgi eslesmesi kontrolleri (18 Kasim) ---
+MAX_HAM_CM = 45.0        # |ham sapma| bundan buyukse yanlis eslesme: "serit yok"
+GENISLIK_MIN_CM = 52.0   # iki cizgi arasi bu araligin disindaysa cift reddedilir
+GENISLIK_MAX_CM = 83.0   # (olculen normal genislik 62-68 cm)
+IZ_OMUR = 15             # hafiza kac kare gecerli (15 fps'te 1 sn)
+_IZ = {'merkez': None, 'genislik': None, 'yas': 0}
+
+def serit_hafiza_sifirla():
+    _IZ.update(merkez=None, genislik=None, yas=0)
+
+def _tek_cizgi_merkez(z,half,onceki):
+    """Tek cizgiden serit merkezi (a, b). Taraf: once onceki merkeze yakinlik, yoksa cizginin konumu."""
+    xa=z[0]*BAKIS_CM+z[1]
+    if onceki is not None:
+        s=1 if abs(xa+half-onceki)<=abs(xa-half-onceki) else -1
+    else:
+        s=1 if xa<0 else -1              # cizgi soldaysa merkez saginda
+    return z[0], z[1]+s*half
+
+def _en_uygun_cizgi(zl,half,onceki):
+    """Iki aday cizgiden onceki merkezle en tutarli olani; hafiza yoksa araca en yakin olani."""
+    if onceki is None:
+        return min(zl,key=lambda z:abs(z[0]*BAKIS_CM+z[1]))
+    def hata(z):
+        a,b=_tek_cizgi_merkez(z,half,onceki); return abs(a*BAKIS_CM+b-onceki)
+    return min(zl,key=hata)
+
 def detect(img):
     h,w=img.shape[:2]; m,top,bot,poly=mask_lines(img)
     sx,sy=KALIB_BOYUT[0]/w,KALIB_BOYUT[1]/h
@@ -69,18 +96,33 @@ def detect(img):
     cv2.polylines(out,[poly],True,(80,80,80),1)
     for f in lines:
         yy=np.arange(top,bot); cv2.polylines(out,[np.stack([np.polyval(f,yy),yy],1).astype(np.int32)],False,(0,255,0),4)
-    info={}; half=LANE_M*100/2
+    info={}
     zl=[zemine(f,top,bot,sx,sy) for f in lines]
+    # Onceki karelerin hafizasi: son gecerli serit merkezi ve son olculen genislik
+    _IZ['yas']+=1
+    if _IZ['yas']>IZ_OMUR: _IZ['merkez']=None          # ~1 sn serit yoksa hafiza unutulur
+    half=(_IZ['genislik'] or LANE_M*100)/2
+    onceki=_IZ['merkez']
+    gen=None
     if len(zl)==2:
-        a=(zl[0][0]+zl[1][0])/2; b=(zl[0][1]+zl[1][1])/2; mode='2 cizgi'
         gen=abs((zl[1][0]-zl[0][0])*BAKIS_CM+zl[1][1]-zl[0][1])
-    elif len(zl)==1:
-        xa=zl[0][0]*BAKIS_CM+zl[0][1]; s=1 if xa<0 else -1   # çizgi soldaysa merkez sağında
-        a=zl[0][0]; b=zl[0][1]+s*half; mode='1 cizgi'; gen=None
-    else: mode='serit yok'
+        if GENISLIK_MIN_CM<=gen<=GENISLIK_MAX_CM:
+            a=(zl[0][0]+zl[1][0])/2; b=(zl[0][1]+zl[1][1])/2; mode='2 cizgi'
+        else:
+            # Cift serit genisligine uymuyor (yan seridin cizgisi, pist kenari, engel kenari...):
+            # onceki merkeze en uygun tek cizgiyi kullan.
+            zl=[_en_uygun_cizgi(zl,half,onceki)]; gen=None
+    if len(zl)==1:
+        a,b=_tek_cizgi_merkez(zl[0],half,onceki); mode='1 cizgi'
+    elif not zl: mode='serit yok'
     if zl:
         xc=a*BAKIS_CM+b                      # şerit merkezinin BAKIS_CM ilerideki yanal konumu (cm)
-        ham=float(np.clip(-xc,-30,30))       # ham sapma (cm)
+        if abs(xc)>MAX_HAM_CM:               # makul sinirin disi: yanlis eslesme, "serit yok" say
+            zl=[]; mode='serit yok'
+    if zl:
+        _IZ['merkez']=xc; _IZ['yas']=0
+        if mode=='2 cizgi': _IZ['genislik']=gen
+        ham=-xc                              # ham sapma (cm)
         lat=float(np.polyval(DUZELTME,ham))/100.0   # (+) araç merkezin SAĞINDA, (-) SOLUNDA
         head_rad=float(np.arctan(a))         # (+) şerit ileride sağa gidiyor
         info=dict(mode=mode,lat_m=round(lat,3),head_rad=round(head_rad,4),head_deg=round(float(np.degrees(head_rad)),1))
