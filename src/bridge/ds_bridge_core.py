@@ -347,7 +347,8 @@ class Hub:
 
         names = {"state": "Karar dugumu", "camera": "Kamera", "lidar": "LiDAR", "joy": "Joystick",
                  "lane": "Serit dugumu", "obstacle": "Engel dugumu", "detections": "Taniyici",
-                 "drive": "Hiz sinirlayici (/drive)", "battery": "Batarya (VESC)"}
+                 "drive": "Hiz sinirlayici (/drive)", "odom": "Odometri (arac hizi)",
+                 "battery": "Batarya (VESC)"}
         for c, label in names.items():
             r = self._chan(c, now)
             if r["alive"]:

@@ -70,8 +70,12 @@ class TelemetryNode(Node):
                                                         obstacle_valid=m.y > 0.5), 10)
         self.create_subscription(Detection2DArray, tp["detections"], self._det_cb, 10)
         self.create_subscription(Joy, tp["joy"], self._joy_cb, 10)
-        self.create_subscription(Odometry, tp["odom"],
-                                 lambda m: self.log.set(odom_speed_mps=m.twist.twist.linear.x), 10)
+        # Odometri de sensor QoS ile: 16 Kasim'da odom_speed_mps sutunu tamamen bostu.
+        # Yayinci BEST_EFFORT ise RELIABLE dinleyici hic mesaj alamaz; sensor QoS ikisiyle de calisir.
+        self.odom_seen = False
+        self.cfg_odom = tp["odom"]
+        self.start_t = self._now()
+        self.create_subscription(Odometry, tp["odom"], self._odom_cb, qos_profile_sensor_data)
 
         rate = float(cfg["telemetry"].get("rate_hz", 10.0))
         self.create_timer(1.0 / rate, self._tick)
@@ -79,6 +83,12 @@ class TelemetryNode(Node):
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9
+
+    def _odom_cb(self, m: Odometry):
+        if not self.odom_seen:
+            self.odom_seen = True
+            self.get_logger().info("Odometri geliyor: %s" % self.cfg_odom)
+        self.log.set(odom_speed_mps=m.twist.twist.linear.x)
 
     def _lane_cb(self, m: Vector3):
         self.rates["lane"].tick(self._now())
@@ -102,6 +112,10 @@ class TelemetryNode(Node):
 
     def _tick(self):
         now = self._now()
+        if not self.odom_seen and now - self.start_t > 10.0 and not getattr(self, "odom_warned", False):
+            self.odom_warned = True
+            self.get_logger().warn("10 sn'dir odometri yok (%s): arac hizi kaydedilmiyor. "
+                                   "Kontrol: ros2 topic list | grep odom" % self.cfg_odom)
         self.log.set(camera_fps=self.rates["camera"].rate(now),
                      lane_fps=self.rates["lane"].rate(now),
                      detections_fps=self.rates["detections"].rate(now))
