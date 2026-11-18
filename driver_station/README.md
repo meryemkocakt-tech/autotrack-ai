@@ -28,6 +28,27 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
 - **Sesli uyarılar:** Enable, Disable, bağlantı kopması ve kritik akü için.
 - **Saha ayarları:** Ekran uyumaz. Pencere arkadayken de bağlantı sinyali kesilmez.
 
+## Araca Bağlan (tek tık, Wi-Fi)
+
+Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutların yerini alır:
+
+| Adım | Ne yapar |
+|---|---|
+| Jetson'ı bul | Önce son kullanılan adres, sonra `ubuntu.local`, sonra laptopun bağlı olduğu ağın taraması. Hotspot'ta IP değişse de bulur |
+| SSH | `nvidia` kullanıcısıyla bağlanır. Şifre bir kez sorulur, işletim sisteminin anahtarlığıyla şifrelenip **sadece o bilgisayarda** saklanır |
+| Saat | Jetson'ın saatini laptopun saatine eşitler (Jetson'da saat pili yok) |
+| OpenZeka sistemi | `~/marc-ros2-updated/start_teleop.sh`'i arka planda açar (`tmux` oturumu: `bringup`), LiDAR ve joystick gelene kadar bekler |
+| AutoTrack düğümleri | `./scripts/start_autotrack.sh` (karar, şerit, engel, tanıyıcı, telemetri, köprü) |
+| Köprü | Cevap verince arayüz kendisi bağlanır |
+
+- Zaten açık olan adımlar atlanır. Her şey zaten çalışıyorsa düğme SSH'a hiç girmeden doğrudan bağlanır.
+- Araç **hiçbir zaman kendiliğinden Enable olmaz.** Bağlandıktan sonra Disable'da bekler.
+- Hangi adımda sorun çıktıysa o satır kırmızı olur ve sebebi yazar. Kayıtlar Jetson'da `~/autotrack_logs/bringup_latest.log` ve `launch_latest.log`.
+- Ayarlar (⚙) altında: **Düğümleri durdur**, **Jetson'ı kapat** (önce düğümleri durdurur), **Şifreyi unut**.
+- Sadece masaüstü uygulamasında var; tarayıcıdan açılan arayüzde bu düğme görünmez.
+
+**Ön koşul:** Jetson ve laptop aynı Wi-Fi'da (ya da aynı telefon hotspot'unda) olmalı. Jetson o ağa bir kez bağlandıysa her açılışta kendisi bağlanır. **Mac:** ilk taramada "yerel ağdaki aygıtları bulma" izni sorulur, **İzin Ver** deyin; yoksa Jetson bulunamaz.
+
 ## Güvenlik kuralları
 
 1. Uygulama açılınca araç **Disable**'dadır.
@@ -71,6 +92,7 @@ Karar düğümüne giden değerler `docs/interfaces.md` 3.11'de anlatılıyor.
 | `views/*.js` | Ekranın her bölümü ayrı dosyada: durum barları, kontrol, kamera, batarya, telemetri, olaylar, ön kontrol |
 | `app.js` | Butonlar, klavye, ayarlar → komutlar |
 | `settings.js` | IP/port ayarları (her bilgisayarda kendi) |
+| `views/connect.js` + `../jetson.js` | Araca Bağlan: arama, SSH, saat, OpenZeka, AutoTrack, köprü |
 | `sound.js` | Uyarı sesleri (dosya gerektirmez) |
 
 ## Kurulum ve çalıştırma

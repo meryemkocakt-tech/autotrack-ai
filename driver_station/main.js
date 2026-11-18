@@ -1,8 +1,10 @@
 // AutoTrack Driver Station - Electron ana sureci
 // Sorumlu: Meryem Nur Kocak (WP7)
 // Pencereyi acar; butun is renderer/ icindeki arayuzde (tarayicida da acilabilir).
-const { app, BrowserWindow, Menu, powerSaveBlocker, shell } = require("electron");
+const { app, BrowserWindow, Menu, powerSaveBlocker, shell, ipcMain, safeStorage } = require("electron");
 const path = require("path");
+const fs = require("fs");
+const jetson = require("./jetson");
 
 let win = null;
 let blockerId = null;
@@ -31,6 +33,45 @@ function createWindow() {
     return { action: "deny" };
   });
 }
+
+// ---------------------------------------------------------------- "Araca Bağlan"
+// Jetson şifresi işletim sisteminin anahtarlığıyla şifrelenip sadece bu bilgisayarda saklanır.
+const credFile = () => path.join(app.getPath("userData"), "jetson-sifre.bin");
+
+function loadPassword() {
+  try {
+    if (!safeStorage.isEncryptionAvailable() || !fs.existsSync(credFile())) return null;
+    return safeStorage.decryptString(fs.readFileSync(credFile()));
+  } catch { return null; }
+}
+function savePassword(pw) {
+  try {
+    if (safeStorage.isEncryptionAvailable()) fs.writeFileSync(credFile(), safeStorage.encryptString(pw));
+  } catch { /* saklanamazsa her seferinde sorulur */ }
+}
+function forgetPassword() { try { fs.unlinkSync(credFile()); } catch { /* yok */ } }
+
+ipcMain.handle("jetson:hasPassword", () => !!loadPassword());
+ipcMain.handle("jetson:forget", () => { forgetPassword(); return true; });
+ipcMain.handle("jetson:find", (e, savedHost) =>
+  jetson.findJetson({ savedHost, log: (m) => e.sender.send("jetson:log", m) }));
+ipcMain.handle("jetson:prepare", async (e, { hosts, password, remember }) => {
+  const pw = password || loadPassword();
+  if (!pw) return { ok: false, reason: "nopw" };
+  const r = await jetson.prepare({
+    hosts, password: pw,
+    step: (id, state, text) => e.sender.send("jetson:step", { id, state, text }),
+  });
+  if (r.reason === "auth") forgetPassword();
+  else if (password && remember) savePassword(password);
+  return r;
+});
+ipcMain.handle("jetson:shutdown", async (e, { host, powerOff }) => {
+  const pw = loadPassword();
+  if (!pw) return { ok: false, message: "Önce bir kez 'Araca Bağlan' ile şifre girin" };
+  try { return await jetson.shutdown({ host, password: pw, powerOff }); }
+  catch (err) { return { ok: false, message: String(err.message || err) }; }
+});
 
 app.whenReady().then(() => {
   // Sahada ekran kararmasin

@@ -22,6 +22,7 @@
     </div>
     <div class="indicators" id="indicators"></div>
     <div class="topbar-right">
+      <button class="connect-btn" id="connectBtn" hidden><span class="connect-ico">⏻</span><span id="connectLabel">ARACA BAĞLAN</span></button>
       <div class="target" id="target" title="Bağlantı ayarları">
         <span class="target-label">ARAÇ</span>
         <span class="target-addr" id="targetAddr">—</span>
@@ -175,14 +176,47 @@
         <input class="input" id="setHost" spellcheck="false"></label>
       <label class="field"><span>Port</span><input class="input" id="setPort" type="number"></label>
       <div class="presets">
+        <button class="btn small" data-preset="172.20.10.9">Jetson (Wi-Fi, son bilinen)</button>
         <button class="btn small" data-preset="192.168.137.48">Jetson (Ethernet)</button>
         <button class="btn small" data-preset="127.0.0.1">Demo (bu bilgisayar)</button>
       </div>
       <label class="check"><input type="checkbox" id="setSound"> Uyarı sesleri</label>
       <label class="check"><input type="checkbox" id="setOverlay"> Kamerada tespit kutularını çiz</label>
+      <div class="car-ctl" id="carCtl" hidden>
+        <span class="muted">Araç</span>
+        <button class="btn small" id="stopNodes">Düğümleri durdur</button>
+        <button class="btn small danger" id="powerOff">Jetson'ı kapat</button>
+        <button class="btn small" id="forgetPw">Şifreyi unut</button>
+      </div>
       <div class="modal-foot">
         <span class="muted">Demo: <code>python3 src/bridge/ds_bridge_node.py --demo</code></span>
         <button class="btn primary" id="settingsSave">Kaydet ve bağlan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Araca Bağlan (sadece masaüstü uygulamasında) -->
+  <div class="modal" id="connectModal" hidden>
+    <div class="modal-card wide">
+      <div class="modal-head">Araca Bağlan <button class="icon-btn" id="connectClose">✕</button></div>
+      <p class="muted cm-intro">Jetson'ı Wi-Fi'da bulur, saati eşitler, OpenZeka sistemini ve AutoTrack düğümlerini açar. Araç <b>Disable</b>'da bekler; Enable'ı siz verirsiniz.</p>
+      <ol class="steps" id="connectSteps">
+        <li data-step="find"><span class="st-ico"></span><span class="st-name">Jetson ağda aranıyor</span><span class="st-text"></span></li>
+        <li data-step="ssh"><span class="st-ico"></span><span class="st-name">SSH bağlantısı</span><span class="st-text"></span></li>
+        <li data-step="clock"><span class="st-ico"></span><span class="st-name">Saat</span><span class="st-text"></span></li>
+        <li data-step="bringup"><span class="st-ico"></span><span class="st-name">OpenZeka sistemi</span><span class="st-text"></span></li>
+        <li data-step="autotrack"><span class="st-ico"></span><span class="st-name">AutoTrack düğümleri</span><span class="st-text"></span></li>
+        <li data-step="bridge"><span class="st-ico"></span><span class="st-name">Driver Station köprüsü</span><span class="st-text"></span></li>
+      </ol>
+      <div class="pw-row" id="pwRow" hidden>
+        <label class="field"><span>Jetson şifresi (nvidia kullanıcısı)</span>
+          <input class="input" id="pwInput" type="password" autocomplete="off"></label>
+        <label class="check"><input type="checkbox" id="pwRemember" checked> Bu bilgisayarda hatırla (şifreli saklanır)</label>
+      </div>
+      <div class="cm-msg" id="connectMsg"></div>
+      <div class="modal-foot">
+        <span class="muted">Jetson ve laptop aynı Wi-Fi'da (ya da hotspot'ta) olmalı.</span>
+        <button class="btn primary" id="connectGo">Bağlan</button>
       </div>
     </div>
   </div>
