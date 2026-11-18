@@ -68,10 +68,15 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     x, y, gecerli = _noktalar(ranges, angle_min, angle_increment)
 
     # Guvenilirlik: on +-45 derecelik bolgede olcumlerin en az yarisi gecerli mi
-    aci = np.arctan2(y, x)
-    on_bolge = np.abs(np.asarray(aci)) < math.radians(45)
+    # Yakin (MIN_MESAFE_M'den kisa) okumalar da olcumdur: on cok yakin bir engelle doluysa
+    # tarama guvenilmez SAYILMAMALI (17 Kasim kutu testi, 0,17 m'de y=0 cikiyordu).
+    r = np.asarray(ranges, dtype=np.float32)
+    aci = angle_min + np.arange(len(r)) * angle_increment - ON_ACI_RAD
+    aci = (aci + math.pi) % (2 * math.pi) - math.pi
+    on_bolge = np.abs(aci) < math.radians(45)
+    olcum = np.isfinite(r) & (r > 0)
     toplam_on = np.count_nonzero(on_bolge)
-    guvenilir = toplam_on > 0 and np.count_nonzero(on_bolge & gecerli) >= 0.5 * toplam_on
+    guvenilir = toplam_on > 0 and np.count_nonzero(on_bolge & olcum) >= 0.5 * toplam_on
 
     # On koridor: aracin genisligi kadar serit, X_MIN_M'den MAX_BAKIS_M'e kadar
     koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y) < ARAC_YARI_EN_M)
