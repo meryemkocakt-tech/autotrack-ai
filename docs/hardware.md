@@ -3,7 +3,7 @@
 Platform: OpenZeka MARC autonomous vehicle kit (F1TENTH-based software stack).
 Maintainer: Meryem Esma Eröz (WP1 – Hardware & Vehicle Control)
 Last verified: 14 October 2026 (first successful joystick drive, M1)
-Last updated: 15 November 2026 (battery rules, autonomous buttons, connection steps, servo limits, track geometry, recording)
+Last updated: 19 November 2026 (autonomous buttons resolved: hold RB; Wi-Fi hotspot connection; ZED frame rate; charger fault; restart pitfalls)
 
 ---
 
@@ -52,6 +52,11 @@ Select **PROGRAM MEMORY → LiPo[0] → BALANCE**, then set:
 - **Inc / Dec** cycle status pages (per-cell voltages) without interrupting the charge. Cells should stay within 0.1 V of each other.
 - Make sure the battery type is **LiPo**, not LiFe (LiFe will undercharge).
 - `CONNECTION BREAK` = main lead not connected or loose.
+- `SHORT ERR` = the charger sees a short on the main output. Find the faulty part in this order (19 Nov 2026):
+  1. Nothing connected, hold Start → `CONNECTION BREAK` is normal; `SHORT ERR` here means the **charger** is faulty.
+  2. Only the main lead plugged into the charger, its far end free → `CONNECTION BREAK` = lead OK; `SHORT ERR` = **lead** is shorted.
+  3. Lead OK but `SHORT ERR` with a battery → check the battery plug/adapter; if two different batteries give the same error (even at 1.0 A), the **charger** is faulty.
+  > 19 Nov 2026: steps 1–2 passed, but both the 4S and a new battery gave `SHORT ERR` even at 1.0 A → charger treated as faulty, not used until replaced.
 - Never leave a charging LiPo unattended; stop immediately if it gets hot or swells.
 - Do not run the 4S below ~20 % on the power box display.
 
@@ -87,6 +92,25 @@ The Jetson has no working real-time clock battery and boots with a wrong date, w
 ```bash
 sudo date -s "2026-11-16 10:00:00"
 ```
+
+### Wi-Fi (phone hotspot), used since 19 Nov
+
+The Jetson joins the team phone hotspot and gets `172.20.10.9` (may change). From Windows:
+
+```powershell
+C:\Windows\System32\OpenSSH\ssh.exe nvidia@172.20.10.9
+```
+
+Every new terminal tab is a **Windows** shell until you run `ssh` (prompt `PS C:\...>` or `C:\...>`); ROS commands only work after the prompt shows `nvidia@ubuntu`. In each Jetson shell:
+
+```bash
+source /opt/ros/foxy/setup.bash
+source ~/marc-ros2-updated/install/setup.bash
+source ~/autotrack_deps/install/setup.bash
+cd ~/autotrack-ai
+```
+
+Copy files to the laptop from a **Windows** shell, not from the Jetson: `C:\Windows\System32\OpenSSH\scp.exe -r nvidia@172.20.10.9:~/autotrack_logs .`
 
 xrdp is installed: Windows Remote Desktop (`mstsc`) to the same IP gives a full desktop.
 `ros2 node list` may show stale results; run `ros2 daemon stop && ros2 daemon start` to refresh.
@@ -147,10 +171,16 @@ Verified on 14 Oct: forward/reverse direction, steering direction and steering c
 | Deadman (manual drive) | **LB** (button 4) | Must be held; release = stop |
 | Throttle | Left stick vertical (axis 1) | scale 1.0 → max **1 m/s** |
 | Steering | Right stick horizontal (axis 2) | scale 0.34 rad → max ≈ 19.5° |
-| Start autonomous | **Start** (button 7) | Read by our `decision_node` (`configs/autotrack.yaml` → `joystick.start_button`) |
-| RB (button 5) | | F1TENTH "navigation deadman"; whether it must be held on our car is **to be checked** |
+| Start autonomous | **Start** (button 9) | Press **once**; latched by our `decision_node` (`configs/autotrack.yaml` → `joystick.start_button: 9`) |
+| Autonomous deadman | **RB** (button 5) | **Must be held for the whole autonomous drive**; release = stop |
 
-Our own decision node starts autonomous driving when **Start** is pressed and switches to manual while **LB** is held. In the F1TENTH stack **RB** is described as the deadman for navigation; whether `/drive` commands only pass while RB is held depends on the `joy_teleop.yaml` / `ackermann_mux` config on our car. Check with `ros2 topic echo /joy` and the `deadman_buttons` entries before the first autonomous run.
+F710 D-mode button numbers (verified on `/joy`, 19 Nov): X=0, A=1, B=2, Y=3, LB=4, RB=5, LT=6, RT=7, Back=8, Start=9.
+
+**Rule (19 Nov 2026): press Start once, then hold RB for the whole autonomous drive. Release RB = stop. LB = manual takeover.**
+
+Why: `joy_teleop.yaml` has a `default` block without a deadman (scale 0). While no deadman button is held it publishes `/teleop` with speed 0 at 20 Hz (`autorepeat_rate`), and `/teleop` has mux priority 100 over our `/drive` (10). The `autonomous_control` block (deadman RB) publishes to `/dev/null`, so holding RB only silences the `default` stream and lets `/drive` through. Measured: `/teleop` ≈ 19.6 Hz while no button is held. Earlier "Start must be held" observations were the same effect (Start is not a deadman; the hold only mattered by accident).
+
+Note: while RB is released the car stands still but `decision_node` may still be in DRIVE and keep computing steering (see the PID integral note in §8).
 
 **NFR-04 status:** manual speed is limited to 1 m/s by the teleop scale. Autonomous commands are limited to **0.6 m/s** by `speed_limiter_node` (`src/control/speed_limiter_node.py`, parameter `max_speed`), which also replaces NaN/inf speed or steering with 0.
 
@@ -167,6 +197,8 @@ The joystick always has priority: pressing LB during autonomous driving takes ov
 | Left | 0.34 rad | ≈ 0.31 rad | ≈ 0.77 m |
 | Right | 0.34 rad | ≈ 0.26 rad | ≈ 0.93 m |
 
+The VESC log line `servo command value (0.94) above maximum limit (0.85), clipping` is this clipping (full left command); it is harmless.
+
 Sign convention: steering **positive = left**. Right turns are weaker, so curves must be designed for the right-hand limit.
 
 ### Test track geometry (rebuilt 12 Nov 2026)
@@ -177,6 +209,10 @@ Sign convention: steering **positive = left**. Right turns are weaker, so curves
 | Lane width, inner edge to inner edge | **≈ 62 cm everywhere, including curves** (measured 12 Nov; the plan said 60 cm) |
 | Lane width, tape centre to tape centre | **67.5 cm** (`LANE_M = 0.675`, measured with a tape measure on 12 Nov; calibrated camera: 67.7 cm) |
 | Curve radius (lane centre) | ≥ 1.0 m, 1.2–1.5 m preferred |
+
+### ZED frame rate
+
+`~/marc-ros2-updated/src/zed-ros2-wrapper/zed_wrapper/config/common.yaml` (and its copy under `install/zed_wrapper/share/...`): `grab_resolution: HD720`, `grab_frame_rate: 15`, `pub_frame_rate: 15.0`. HD720 supports 30/60 Hz. On 19 Nov we tried 30 Hz: the camera delivered ≈ 28 Hz, but `lane_node` disappeared silently (no `/lane_error` publisher, no error in the log). Reverted to 15 Hz → `/lane_error` ≈ 14 Hz again. Do not raise the frame rate until `lane_node` can keep up (skip frames or speed up processing). Backup of the original file on the Jetson: `~/zed_common_yedek.yaml`. Detector at 15 Hz camera: `/autotrack/detections` 15.0 Hz.
 
 Camera calibrated on 12 Nov (±2 cm, ≈ 50 ms per frame). `/lane_error`: positive = lane centre is to the **right** of the car.
 
@@ -198,6 +234,21 @@ Camera calibrated on 12 Nov (±2 cm, ≈ 50 ms per frame). `/lane_error`: positi
 7. Confirm in the log: `Connected to VESC with firmware version 6.0`, `Opened joystick: Logitech Logitech Cordless RumblePad 2`, `SLLidar health status : OK`.
 8. Wiggle both sticks once (initial values can read -32767 until moved), then hold **LB** and drive.
 9. Stop: release LB → `Ctrl+C`.
+
+### Autonomous run (19 Nov procedure)
+
+1. Bringup in its own tmux session (survives SSH drops):
+   ```bash
+   tmux new -s bringup
+   ros2 launch f1tenth_stack bringup_launch.py   # after the three source lines
+   ```
+   Leave with `Ctrl+B`, then `D`. Check later with `tmux ls`.
+   **A green bar at the bottom of the terminal means you are inside the bringup session. Do not press `Ctrl+C` there** – it stops VESC, LiDAR and joystick (`vesc_driver_node: process has died`). Leave with `Ctrl+B`, `D` instead.
+2. `./scripts/start_autotrack.sh` (stop: `./scripts/stop_autotrack.sh`).
+3. Check every node exists **exactly once**:
+   `ros2 node list | grep -E "obstacle|lane|decision|vesc|sllidar|joy"`
+4. Live parameters reset on every restart: e.g. `ros2 param set /decision_node Kd 0.1`.
+5. Start once, hold RB. `ros2 topic echo /autotrack/reasons` shows why the car is not moving (`basla komutu bekleniyor`, `engel bilgisi gelmiyor`, ...).
 
 ### Recording a test drive
 
@@ -234,6 +285,11 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 | `git pull` / `apt` TLS or certificate errors | Jetson clock wrong | `sudo date -s "..."` |
 | PowerShell `ssh` opens "choose an app" | Broken `ssh` alias on Windows | Use `C:\Windows\System32\OpenSSH\ssh.exe` |
 | Old nodes keep ports busy | Previous launch not fully closed | `ps aux \| grep -E "sllidar\|vesc_driver\|joy_node\|zed_wrapper"`, then `pkill -f <name>` |
+| Car does not drive, reasons `basla komutu bekleniyor` | Start not pressed after a restart, or RB not held | Press Start once, hold RB |
+| Reasons `engel bilgisi gelmiyor`, `obstacle_node` missing, some nodes listed twice | AutoTrack restarted before the previous one had stopped | `./scripts/stop_autotrack.sh`, then `pkill -f` each remaining node (`decision_node`, `lane_node`, `obstacle_node`, `telemetry_node`, `detector_node`, `speed_limiter`, `ds_bridge`), check `ros2 node list`, start once |
+| `/lane_error` "does not appear to be published", `lane_node` gone | Camera rate raised to 30 Hz | Back to 15 Hz (see §5 ZED frame rate) |
+| `git merge` on the Jetson does nothing / "Please tell me who you are" | No git identity on the Jetson | `git -c user.name="jetson" -c user.email="jetson@autotrack.local" merge --no-edit <branch>`; always check `git log --oneline -1` afterwards |
+| Charger `SHORT ERR` | Lead, plug or charger | See §2 Charging |
 
 ---
 
@@ -244,7 +300,10 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 - [x] RPLidar startup timeout → `dialout` group.
 - [x] Software speed limit for autonomous mode (NFR-04) → `speed_limiter_node`, 0.6 m/s.
 - [ ] Jetson clock resets at boot → set manually (see §3); consider NTP over the shared connection.
-- [ ] Check whether RB must be held for autonomous driving on our car; confirm Start = button 7.
+- [x] RB must be held for autonomous driving; Start = button 9 (19 Nov, see §5).
+- [ ] PID integral keeps growing while RB is released (decision still DRIVE): 19 Nov steering crept 0.13 → 0.31 rad in 44 s. `i_max` limit added in `pid_controller.py` (PR `esma/pid-windup`); `decision_core` should pass `integrate=False` when the car is not moving.
+- [ ] ZED 30 Hz blocked by `lane_node` (see §5).
+- [ ] Replace or repair the G.T.Power charger (19 Nov `SHORT ERR`).
 - [ ] Wi-Fi connection on the Jetson (`sudo nmcli device wifi connect "<SSID>" password "<PASS>"`) for cable-free operation.
 - [ ] Review `autonomous.sh`, `collect_data.sh`, `model_trainer.ipynb`.
 - [ ] Update battery info in the SRS.
