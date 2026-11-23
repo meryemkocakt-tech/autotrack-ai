@@ -127,6 +127,16 @@ detector:
   min_score: 0.70
   confirm_frames: 3                # FR-14: bir sinif N kare ust uste gorulunce yayinlanir
   max_box_area: 0.60               # alani goruntunun %60+ olan kutu atilir (karincali/bulanik goruntude ekran boyu yanlis tespit)
+  # Isiklar icin daha siki kural: 19 Kasim'da isik yokken light_yellow 0.71-0.75 ve light_red 0.80
+  # yanlis tespit edildi (kirmizi isik araci durdurur). Pistteki tablet testiyle ayarlanacak.
+  class_min_score:
+    light_red: 0.85
+    light_yellow: 0.85
+    light_green: 0.80
+  class_confirm_frames:            # 15 FPS'te 5 kare ~0,33 sn
+    light_red: 5
+    light_yellow: 5
+    light_green: 5
 
 # ---------------------------------------------------------------------------
 # Meryem Nur: Driver Station koprusu (src/bridge/ds_bridge_node.py, driver_station/)

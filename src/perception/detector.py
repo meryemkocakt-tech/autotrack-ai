@@ -160,14 +160,27 @@ class TemporalFilter:
     """FR-14: bir sinif ancak N kare UST USTE gorulunce gecer. Tek karelik yanlis
     tespitler araci durdurmasin diye. N=3, 15 FPS'te ~0,2 sn gecikme demek."""
 
-    def __init__(self, n_frames):
+    def __init__(self, n_frames, per_class=None):
         self.n = max(1, int(n_frames))
+        # Sinifa ozel N (ornek: isiklar 5). Verilmeyen sinif genel N'i kullanir.
+        self.per_class = {c: max(1, int(v)) for c, v in (per_class or {}).items()}
         self.streak = {}
+
+    def needed(self, cls):
+        return self.per_class.get(cls, self.n)
 
     def update(self, dets):
         seen = {d[0] for d in dets}
         self.streak = {c: self.streak.get(c, 0) + 1 for c in seen}
-        return [d for d in dets if self.streak[d[0]] >= self.n]
+        return [d for d in dets if self.streak[d[0]] >= self.needed(d[0])]
+
+
+def apply_class_scores(dets, min_score, class_min_score):
+    """Sinifa ozel esik: isik siniflari icin daha yuksek esik (19 Kasim'da isik yokken
+    light_yellow 0.71-0.75 ve light_red 0.80 yanlis tespitleri). Verilmeyen sinif genel esigi kullanir."""
+    if not class_min_score:
+        return dets
+    return [d for d in dets if d[1] >= class_min_score.get(d[0], min_score)]
 
 
 # ----------------------------------------------------------------------------
@@ -175,12 +188,16 @@ class TemporalFilter:
 # ----------------------------------------------------------------------------
 class Detector:
     def __init__(self, backend, class_names, min_score, confirm_frames,
-                 max_box_area=DEFAULT_MAX_BOX_AREA):
+                 max_box_area=DEFAULT_MAX_BOX_AREA, class_min_score=None,
+                 class_confirm_frames=None):
         self.backend = backend
         self.class_names = class_names
         self.min_score = min_score
         self.max_box_area = max_box_area
-        self.filter = TemporalFilter(confirm_frames)
+        self.class_min_score = {c: float(v) for c, v in (class_min_score or {}).items()}
+        # Model ciktisi en dusuk esikle suzulur, sinifa ozel esik sonra uygulanir
+        self.base_score = min([min_score] + list(self.class_min_score.values()))
+        self.filter = TemporalFilter(confirm_frames, class_confirm_frames)
 
     def raw_detect(self, image):
         blob, r, left, top = letterbox(image, self.backend.input_hw)
@@ -189,20 +206,26 @@ class Detector:
         if n_cls != len(self.class_names):
             raise RuntimeError("Model %d sinif veriyor ama configs/classes.txt'de %d ad var"
                                % (n_cls, len(self.class_names)))
-        return postprocess(output, r, left, top, image.shape[:2], self.class_names, self.min_score,
-                           self.max_box_area)
+        dets = postprocess(output, r, left, top, image.shape[:2], self.class_names,
+                           self.base_score, self.max_box_area)
+        return apply_class_scores(dets, self.min_score, self.class_min_score)
 
     def detect(self, image):
         return self.filter.update(self.raw_detect(image))
 
 
 def load_model(model_path, class_names=None, min_score=None, confirm_frames=None,
-               max_box_area=None):
+               max_box_area=None, class_min_score=None, class_confirm_frames=None):
     """Model dosyasi yoksa None dondurur: dugum acilir, uyari verir, tespit yayinlamaz."""
-    if None in (class_names, min_score, confirm_frames, max_box_area):
+    if None in (class_names, min_score, confirm_frames, max_box_area, class_min_score,
+                class_confirm_frames):
         from autotrack_config import load_config, project_path
         from perception_helpers import read_class_names
         cfg = load_config().get("detector", {})
+        if class_min_score is None:
+            class_min_score = cfg.get("class_min_score") or {}
+        if class_confirm_frames is None:
+            class_confirm_frames = cfg.get("class_confirm_frames") or {}
         if class_names is None:
             # Sira egitimdeki sirayla ayni olmali (Roboflow: alfabetik). Bkz. configs/data.yaml
             class_names = read_class_names(project_path("configs/classes.txt"))
@@ -222,7 +245,10 @@ def load_model(model_path, class_names=None, min_score=None, confirm_frames=None
         backend = _TensorRTBackend(model_path)
     print("[detector] model yuklendi: %s  giris %sx%s  esik %.2f  N=%d"
           % (model_path, backend.input_hw[1], backend.input_hw[0], min_score, confirm_frames))
-    return Detector(backend, class_names, min_score, confirm_frames, max_box_area)
+    if class_min_score or class_confirm_frames:
+        print("[detector] sinifa ozel esik %s  N %s" % (class_min_score, class_confirm_frames))
+    return Detector(backend, class_names, min_score, confirm_frames, max_box_area,
+                    class_min_score, class_confirm_frames)
 
 
 def detect(model, image):
