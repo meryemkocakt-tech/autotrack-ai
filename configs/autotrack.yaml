@@ -106,6 +106,8 @@ decision_core:
   REQUIRE_OBSTACLE: true
   HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
   DS_TIMEOUT: 0.5         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur)
+  MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
+  ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:
