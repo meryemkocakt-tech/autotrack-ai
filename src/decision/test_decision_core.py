@@ -25,7 +25,8 @@ class FakePID:
     def __init__(self):
         self.resets = 0
 
-    def compute(self, error, cizgi_sayisi=2, current_time=None):
+    def compute(self, error, cizgi_sayisi=2, current_time=None, integrate=True):
+        self.last_integrate = integrate
         if cizgi_sayisi == 0 or error is None:
             return 0.0
         return max(-0.34, min(0.34, -1.0 * error))
@@ -238,6 +239,52 @@ class TestDriverStation(unittest.TestCase):
         core = self.ready_core()
         self.run_ds(core, 0.05, 2)
         self.assertEqual(self.run_ds(core, 0.10, 7).state, DRIVE)
+
+
+class TestIntegralBirikmesi(unittest.TestCase):
+    """Arac durmusken PID integrali biriktirmesin (19 Kasim, Esma)."""
+
+    def test_odom_01_arac_durmussa_biriktirmez(self):
+        pid = FakePID()
+        core = started_core(pid)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.0)
+        core.step(0.05)
+        self.assertFalse(pid.last_integrate)
+
+    def test_odom_02_arac_gidiyorsa_biriktirir(self):
+        pid = FakePID()
+        core = started_core(pid)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.28)
+        core.step(0.05)
+        self.assertTrue(pid.last_integrate)
+
+    def test_odom_03_odom_yoksa_eskisi_gibi(self):
+        pid = FakePID()
+        core = started_core(pid)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.step(0.05)
+        self.assertTrue(pid.last_integrate)
+        core.on_odom(0.10, 0.0)
+        all_sensors(core, 0.80, lateral=0.08)         # odom 0,7 sn eski
+        core.step(0.80)
+        self.assertTrue(pid.last_integrate)
+
+    @unittest.skipIf(PIDController is None, "pid_controller yok")
+    def test_odom_04_gercek_pid_ile_direksiyon_kaymaz(self):
+        pid = PIDController()
+        core = started_core(pid)
+        first = None
+        for i in range(1, 400):                      # 20 sn, arac duruyor, sabit -8 cm
+            t = i * 0.05
+            all_sensors(core, t, lateral=-0.08)
+            core.on_odom(t, 0.0)
+            c = core.step(t)
+            if i == 20:                              # filtre ve turev oturduktan sonra (1. sn)
+                first = c.steering
+        # Integral birikseydi 19 sn'de direksiyon ~0,08 rad daha kayardi
+        self.assertAlmostEqual(c.steering, first, places=3)
 
 
 if __name__ == "__main__":

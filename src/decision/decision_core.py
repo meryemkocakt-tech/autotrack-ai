@@ -51,6 +51,12 @@ CORE_PARAMS = {
     "HEADING_GAIN": 0.0,
     # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
     "DS_TIMEOUT": 0.5,
+    # Arac gercekten hareket etmiyorsa (odometri bu hizin altinda) PID integrali biriktirmez.
+    # 19 Kasim: RB birakilinca karar DRIVE'da kaldi, integral direksiyonu 0.13'ten 0.31'e tasidi.
+    "MOVING_MIN_SPEED": 0.05,
+    # Odometri bu kadar sn gelmezse "bilinmiyor" sayilir: integral eskisi gibi calisir
+    # (Esma'nin i_max siniri yine korur).
+    "ODOM_TIMEOUT": 0.5,
 }
 
 # Driver Station kanalindaki sayilar (src/bridge/ds_bridge_core.py ile ayni)
@@ -90,6 +96,7 @@ class DecisionCore:
         self.intersection = None    # (t, bool)  FR-18, Sevval
         self.ds = None              # (t, deger)  Driver Station, yukaridaki 0-3
         self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
+        self.odom = None            # (t, olculen hiz m/s)
 
     # ---- kanallardan gelen bilgiler -----------------------------------------
     def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool) -> None:
@@ -117,6 +124,16 @@ class DecisionCore:
 
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
+
+    def on_odom(self, t: float, speed_mps: float) -> None:
+        if _ok(speed_mps):
+            self.odom = (t, float(speed_mps))
+
+    def _moving(self, t: float) -> bool:
+        """PID integrali biriksin mi: arac hareket ediyorsa ya da hizi bilinmiyorsa evet."""
+        if self.odom is None or t - self.odom[0] > self.p["ODOM_TIMEOUT"]:
+            return True
+        return abs(self.odom[1]) >= self.p["MOVING_MIN_SPEED"]
 
     def on_ds(self, t: float, value: int) -> None:
         if value in (DS_NONE, DS_DISABLED, DS_ENABLED, DS_TELEOP):
@@ -211,7 +228,8 @@ class DecisionCore:
                            True, reasons)
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
-        steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t)
+        steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
+                                    integrate=self._moving(t))
         if not _ok(steering):
             self.pid.reset()
             return Command(decision.state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])

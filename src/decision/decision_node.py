@@ -49,6 +49,8 @@ from geometry_msgs.msg import Vector3
 from vision_msgs.msg import Detection2DArray
 from ackermann_msgs.msg import AckermannDriveStamped
 from std_msgs.msg import String, Bool, UInt8
+from nav_msgs.msg import Odometry
+from rclpy.qos import qos_profile_sensor_data
 from rcl_interfaces.msg import SetParametersResult
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -96,6 +98,10 @@ class DecisionNode(Node):
         # Driver Station (laptop): 0 bagli degil, 1 Disable, 2 Enable, 3 Teleop
         self.create_subscription(UInt8, topics.get("ds_control", "/autotrack/ds_control"),
                                  lambda m: self.core.on_ds(self._now(), m.data), 10)
+        # Olculen hiz: arac durmusken PID integrali biriktirmesin (19 Kasim)
+        self.create_subscription(Odometry, topics["odom"],
+                                 lambda m: self.core.on_odom(self._now(), m.twist.twist.linear.x),
+                                 qos_profile_sensor_data)
 
         self.drive_pub = self.create_publisher(AckermannDriveStamped, topics["drive_raw"], 10)
         self.state_pub = self.create_publisher(String, topics["state"], 10)
