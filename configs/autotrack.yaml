@@ -60,7 +60,7 @@ joystick:
 # ---------------------------------------------------------------------------
 decision:
   SPEED_DRIVE: 0.30        # ilk otonom deneme icin dusuk; duzgun giderse 0.50'ye cikar
-  SPEED_SLOW: 0.15         # SPEED_DRIVE'dan belirgin dusuk olsun ki yavaslama gorulsun
+  SPEED_SLOW: 0.20         # motor 0,20 altinda donmuyor (23 Kasim pist: 0,15 yerinde kaldi, 0,20 yurudu)
   SPEED_AVOID: 0.25
   OBST_STOP_ENTER: 0.50
   OBST_STOP_EXIT: 0.70
