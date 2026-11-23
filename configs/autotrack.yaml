@@ -53,6 +53,7 @@ speed_limiter:
 joystick:
   lb_button: 4            # basili = manuel
   start_button: 9         # "basla" (16 Kasim aracta olculdu, kumanda D modunda)
+  rb_button: 5            # otonom izni (basili tutulur). D modunda RB = 5; aracta /joy ile dogrulanacak
 
 # ---------------------------------------------------------------------------
 # Meryem Nur: durum makinesi (src/decision/state_machine.py)
@@ -108,6 +109,7 @@ decision_core:
   DS_TIMEOUT: 0.5         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur)
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
+  MOTOR_MIN_SPEED: 0.20     # verilen hiz bunun altindaysa arac yurumuyor: integral biriktirmez (23 Kasim)
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:
