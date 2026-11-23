@@ -30,7 +30,7 @@ topics:
 pid:
   Kp: 1.5
   Ki: 0.05
-  Kd: 0.3
+  Kd: 0.1                 # 23 Kasim pist: 0.3 ile her acilista elle 0.1 yapiliyordu (Esma)
   max_steering: 0.34      # radyan (~19,5 derece)
   filter_window: 3
 
