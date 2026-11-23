@@ -5,10 +5,12 @@
 //   1. Jetson'ı ağda bulur (Wi-Fi/hotspot'ta IP değişebilir): kayıtlı adres -> ubuntu.local -> ağ taraması
 //   2. SSH ile bağlanır (şifre bir kez girilir, işletim sisteminin anahtarlığıyla şifreli saklanır)
 //   3. Jetson'ın saatini laptopun saatine eşitler (Jetson'da saat pili yok)
-//   4. OpenZeka sistemini açar (kamera, LiDAR, joystick, motor): ~/marc-ros2-updated/start_teleop.sh
+//   4. OpenZeka sistemini açar (kamera, LiDAR, joystick, motor): ros2 launch f1tenth_stack bringup_launch.py
+//      (Esma'nın 23 Kasım açılış sırası), sonra /scan ve /sensors/core'dan veri geliyor mu bakar
 //   5. AutoTrack düğümlerini ve Driver Station köprüsünü açar: ./scripts/start_autotrack.sh
 //   6. Köprü cevap verince arayüz bağlanır
-// Zaten açık olan adımları atlar. Aracı hiçbir zaman Enable etmez.
+// Zaten açık olan adımları atlar. AutoTrack'i hiçbir zaman yeniden başlatmaz (Esma: stop/start
+// düğümleri birbirinden koparıyor; sorun çıkarsa reboot). Aracı hiçbir zaman Enable etmez.
 const net = require("net");
 const os = require("os");
 const dns = require("dns").promises;
@@ -144,6 +146,24 @@ async function topics(conn, o) {
   return r.out.split("\n").map((s) => s.trim()).filter(Boolean);
 }
 
+// ROS kanallarını tazeler, sonra /scan ve /sensors/core'dan gerçekten veri geliyor mu bakar.
+// (Esma, 23 Kasım: "Node not found" / "topic yok" çıkarsa önce ros2 daemon yeniden başlatılır.)
+async function sensorHealth(conn, o) {
+  const r = await runScript(conn, envPrefix(o) + [
+    "ros2 daemon stop >/dev/null 2>&1; ros2 daemon start >/dev/null 2>&1; sleep 5",
+    "timeout 5 ros2 topic hz /scan 2>/dev/null | grep -q 'average rate' && echo SCAN_OK",
+    "timeout 5 ros2 topic hz /sensors/core 2>/dev/null | grep -q 'average rate' && echo CORE_OK",
+    "true",
+  ].join("\n"), 40000);
+  const scan = /SCAN_OK/.test(r.out), core = /CORE_OK/.test(r.out);
+  const missing = [!scan && "LiDAR", !core && "motor sürücüsü (VESC)"].filter(Boolean).join(" ve ");
+  const fixes = [];
+  if (!scan) fixes.push("LiDAR veri yok: USB kablosunu çıkarın, 10 sn sonra takın");
+  if (!core) fixes.push("Motor sürücüsü veri yok: 4S'in sarı soketini sonuna kadar itin");
+  return { ok: scan && core, scan, core, missing,
+           fix: fixes.join(". ") + (fixes.length ? ". Sonra tekrar Bağlan'a basın." : "") };
+}
+
 // ---------------------------------------------------------------- tek tıkla hazırla
 // step(id, state, text): state = "run" | "ok" | "skip" | "warn" | "fail"
 async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} }) {
@@ -177,40 +197,47 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
       step("clock", "skip", "Zaten doğru");
     }
 
-    // OpenZeka sistemi
+    // OpenZeka sistemi (Esma'nın 23 Kasım açılış sırası: bringup bir kere, sonra /scan ve /sensors/core kontrolü)
     step("bringup", "run", "OpenZeka sistemi kontrol ediliyor…");
     const running = await runScript(conn,
       "pgrep -f '[b]ringup_launch.py' >/dev/null && echo proc; true");   // [b]: pgrep kendini bulmasin
+    let health = null;
     if (/proc/.test(running.out)) {
-      step("bringup", "skip", "Zaten açık");
-    } else {
+      step("bringup", "run", "Açık, sensörler kontrol ediliyor…");
+      health = await sensorHealth(conn, o);
+      if (health.ok) step("bringup", "skip", "Zaten açık, LiDAR ve motor sürücüsü veri gönderiyor");
+      else step("bringup", "run", `Açık ama ${health.missing} veri göndermiyor, yeniden açılıyor…`);
+    }
+    if (!health || !health.ok) {
       step("bringup", "run", "Açılıyor (kamera, LiDAR, joystick, motor)…");
       const r = await runScript(conn, envPrefix(o) + [
-        `cd ${o.marcDir} || { echo "klasor yok: ${o.marcDir}"; exit 3; }`,
-        "[ -x ./start_teleop.sh ] || { echo 'start_teleop.sh yok'; exit 3; }",
-        "if command -v tmux >/dev/null; then",
-        "  tmux kill-session -t bringup 2>/dev/null",
-        "  tmux new-session -d -s bringup \"./start_teleop.sh 2>&1 | tee ~/autotrack_logs/bringup_latest.log\" < /dev/null > /dev/null 2>&1",
-        "else",
-        "  setsid nohup ./start_teleop.sh > ~/autotrack_logs/bringup_latest.log 2>&1 < /dev/null &",
-        "fi",
+        "tmux kill-session -t bringup 2>/dev/null",
+        "pkill -INT -f '[b]ringup_launch.py' 2>/dev/null; sleep 2",
+        "command -v tmux >/dev/null || { echo 'tmux yok'; exit 3; }",
+        // Esma'nın elle yazdığı komutun aynısı (hardware.md): üç ortam + bringup_launch.py
+        `tmux new-session -d -s bringup "source /opt/ros/foxy/setup.bash; source ${o.marcDir}/install/setup.bash; ` +
+          `source ${o.depsDir}/install/setup.bash; ros2 launch f1tenth_stack bringup_launch.py 2>&1 | tee ~/autotrack_logs/bringup_latest.log" ` +
+          "< /dev/null > /dev/null 2>&1",
         "echo basladi",
       ].join("\n"));
       if (r.code !== 0) { step("bringup", "fail", r.out || "başlatılamadı"); return { ok: false, host, reason: "bringup" }; }
-      // Kanallar gelene kadar bekle (en fazla ~45 sn)
-      const want = { "/scan": "LiDAR", "/joy": "joystick" };
-      let have = [];
-      for (let i = 0; i < 9; i++) {
-        have = await topics(conn, o);
-        const missing = Object.keys(want).filter((t) => !have.includes(t));
-        if (!missing.length) break;
-        step("bringup", "run", `Bekleniyor: ${missing.map((t) => want[t]).join(", ")}…`);
-        await new Promise((r2) => setTimeout(r2, 2000));
+      // Esma: 30 sn bekle
+      for (let i = 30; i > 0; i -= 5) {
+        step("bringup", "run", `Sensörlerin açılması bekleniyor (${i} sn)…`);
+        await new Promise((r2) => setTimeout(r2, 5000));
       }
-      const missing = Object.keys(want).filter((t) => !have.includes(t));
-      const cam = have.some((t) => t.includes("zed"));
-      if (missing.length) step("bringup", "warn", `Açıldı ama gelmeyen: ${missing.map((t) => want[t]).join(", ")}${cam ? "" : ", kamera"}. Kayıt: ~/autotrack_logs/bringup_latest.log`);
-      else step("bringup", "ok", cam ? "Kamera, LiDAR, joystick geliyor" : "LiDAR ve joystick geliyor, kamera henüz yok");
+      for (let i = 0; i < 3; i++) {
+        step("bringup", "run", "LiDAR ve motor sürücüsü kontrol ediliyor…");
+        health = await sensorHealth(conn, o);
+        if (health.ok) break;
+      }
+      if (!health.ok) {
+        // Bozuk bringup açık kalmasın: bir dahaki "Bağlan" temiz başlasın
+        await runScript(conn, "tmux kill-session -t bringup 2>/dev/null; pkill -INT -f '[b]ringup_launch.py' 2>/dev/null; true");
+        step("bringup", "fail", health.fix);
+        return { ok: false, host, reason: "sensors" };
+      }
+      step("bringup", "ok", "LiDAR ve motor sürücüsü veri gönderiyor");
     }
 
     // AutoTrack düğümleri + köprü
@@ -247,7 +274,8 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
 }
 
 // ---------------------------------------------------------------- kapatma
-async function shutdown({ host, password, user = DEFAULTS.user, powerOff = false, opts = {} }) {
+// mode: "reboot" (Esma: sorun çıkınca en temiz çözüm) | "off" (Jetson'ı kapat)
+async function shutdown({ host, password, user = DEFAULTS.user, mode = "reboot", opts = {} }) {
   const o = { ...DEFAULTS, ...opts };
   const conn = await sshConnect(host, user, password, o.sshPort || 22);
   try {
@@ -256,7 +284,8 @@ async function shutdown({ host, password, user = DEFAULTS.user, powerOff = false
       "tmux kill-session -t bringup 2>/dev/null; pkill -INT -f '[b]ringup_launch.py' 2>/dev/null; pkill -INT -f '[s]tart_teleop.sh' 2>/dev/null",
       "echo durduruldu",
     ];
-    if (powerOff) lines.push(`printf '%s\\n' ${q(password)} | sudo -S -p '' shutdown -h now >/dev/null 2>&1 &`);
+    const cmd = mode === "off" ? "shutdown -h now" : "reboot";
+    lines.push(`printf '%s\\n' ${q(password)} | sudo -S -p '' ${cmd} >/dev/null 2>&1 &`);
     const r = await runScript(conn, lines.join("\n"), 30000);
     return { ok: true, out: r.out };
   } finally {

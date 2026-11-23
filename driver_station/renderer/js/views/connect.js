@@ -45,8 +45,8 @@ export function mountConnect({ settings, connected }) {
   $("connectGo").addEventListener("click", () => { if ($("pwRow").hidden && !foundHosts) resetSteps(); run(); });
   $("pwInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.stopPropagation(); run(); } });
 
-  $("stopNodes").addEventListener("click", () => carOff(false));
-  $("powerOff").addEventListener("click", () => carOff(true));
+  $("rebootJetson").addEventListener("click", () => carOff("reboot"));
+  $("powerOff").addEventListener("click", () => carOff("off"));
   $("forgetPw").addEventListener("click", async () => { await api.forget(); addEvent("info", "Jetson şifresi bu bilgisayardan silindi"); });
 }
 
@@ -127,14 +127,18 @@ function finish(host) {
   setTimeout(() => { if (!busy) $("connectModal").hidden = true; }, 1200);
 }
 
-async function carOff(powerOff) {
+// AutoTrack'i durdurup yeniden açmak düğümleri birbirinden koparıyor (Esma, 23 Kasım).
+// Bu yüzden "durdur" yok: sorun çıkınca Jetson yeniden başlatılır, sonra tekrar Araca Bağlan.
+async function carOff(mode) {
   if (!isConnected() && !getSettings().host) return;
   if (isEnabled()) { addEvent("warn", "Önce Disable"); return; }
-  const what = powerOff ? "Jetson kapatılsın mı? (Önce düğümler durdurulur)" : "Araçtaki AutoTrack ve OpenZeka düğümleri durdurulsun mu?";
+  const what = mode === "off" ? "Jetson kapatılsın mı? (Önce düğümler durdurulur)"
+                              : "Jetson yeniden başlatılsın mı? Yaklaşık 2 dakika sonra tekrar Araca Bağlan'a basın.";
   if (!window.confirm(what)) return;
-  const r = await api.shutdown({ host: getSettings().host, powerOff });
-  addEvent(r.ok ? "info" : "error", r.ok ? (powerOff ? "Jetson kapatılıyor. Fan durunca 3S ve 4S'i çıkarın." : "Araç düğümleri durduruldu")
-                                         : `Durdurulamadı: ${r.message}`);
+  const r = await api.shutdown({ host: getSettings().host, mode });
+  addEvent(r.ok ? "info" : "error", r.ok ? (mode === "off" ? "Jetson kapatılıyor. Fan durunca 3S ve 4S'i çıkarın."
+                                                         : "Jetson yeniden başlıyor. 2 dakika sonra Araca Bağlan.")
+                                         : `Yapılamadı: ${r.message}`);
 }
 
 export function renderConnect(st) {
