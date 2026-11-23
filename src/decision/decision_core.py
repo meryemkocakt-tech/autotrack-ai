@@ -57,6 +57,10 @@ CORE_PARAMS = {
     # Odometri bu kadar sn gelmezse "bilinmiyor" sayilir: integral eskisi gibi calisir
     # (Esma'nin i_max siniri yine korur).
     "ODOM_TIMEOUT": 0.5,
+    # Odometriden bagimsiz yedek (23 Kasim: odom hiz hep 0,864 gosterdi, durdugunu anlamadi).
+    # Motor bu hizin altindaki komutla donmuyor (23 Kasim pist: 0,15 yurumedi, 0,20 yurudu).
+    # Karar bundan dusuk hiz veriyorsa arac duruyordur: integral biriktirmez.
+    "MOTOR_MIN_SPEED": 0.20,
 }
 
 # Driver Station kanalindaki sayilar (src/bridge/ds_bridge_core.py ile ayni)
@@ -97,10 +101,14 @@ class DecisionCore:
         self.ds = None              # (t, deger)  Driver Station, yukaridaki 0-3
         self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
         self.odom = None            # (t, olculen hiz m/s)
+        self.rb_held = None         # RB (otonom izni) basili mi; joystick'ten hic bilgi yoksa None
 
     # ---- kanallardan gelen bilgiler -----------------------------------------
-    def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool) -> None:
+    def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool,
+               rb_pressed: Optional[bool] = None) -> None:
         self.manual = bool(lb_pressed)
+        if rb_pressed is not None:
+            self.rb_held = bool(rb_pressed)
         if start_pressed:
             self.start_pressed = True   # bir sonraki adimda kullanilir
 
@@ -134,6 +142,17 @@ class DecisionCore:
         if self.odom is None or t - self.odom[0] > self.p["ODOM_TIMEOUT"]:
             return True
         return abs(self.odom[1]) >= self.p["MOVING_MIN_SPEED"]
+
+    def _integrate_ok(self, t: float, speed: float) -> bool:
+        """Integral ancak arac gercekten gidebiliyorsa birikir. Uc kontrol, hepsi gecmeli:
+        1) verilen hiz motoru dondurecek kadar mi (odometriye bakmaz),
+        2) RB basili mi (birakilinca oncelik secici otonom komutu araca iletmez),
+        3) odometri aracin durdugunu soylemiyor mu."""
+        if speed < self.p["MOTOR_MIN_SPEED"]:
+            return False
+        if self.rb_held is False:
+            return False
+        return self._moving(t)
 
     def on_ds(self, t: float, value: int) -> None:
         if value in (DS_NONE, DS_DISABLED, DS_ENABLED, DS_TELEOP):
@@ -229,7 +248,7 @@ class DecisionCore:
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
         steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
-                                    integrate=self._moving(t))
+                                    integrate=self._integrate_ok(t, decision.speed))
         if not _ok(steering):
             self.pid.reset()
             return Command(decision.state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])

@@ -76,6 +76,7 @@ class DecisionNode(Node):
         topics = cfg["topics"]
         self.lb_button = int(cfg["joystick"].get("lb_button", 4))
         self.start_button = int(cfg["joystick"].get("start_button", 9))
+        self.rb_button = int(cfg["joystick"].get("rb_button", 5))
 
         self.core = DecisionCore(
             pid=PIDController(**cfg["pid"]),
@@ -149,7 +150,8 @@ class DecisionNode(Node):
     def _joy_cb(self, msg: Joy):
         self.core.on_joy(self._now(),
                          self._button(msg, self.lb_button),
-                         self._button(msg, self.start_button))
+                         self._button(msg, self.start_button),
+                         self._button(msg, self.rb_button))
 
     def _lane_cb(self, msg: Vector3):
         self.core.on_lane(self._now(), msg.x, msg.y, int(round(msg.z)))

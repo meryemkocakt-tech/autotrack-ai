@@ -11,7 +11,7 @@ import sys
 import unittest
 
 from decision_core import DecisionCore
-from state_machine import Detection, DRIVE, SLOW_DOWN, STOP, MANUAL_OVERRIDE
+from state_machine import Detection, DecisionFSM, DRIVE, SLOW_DOWN, STOP, MANUAL_OVERRIDE
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
 try:
@@ -285,6 +285,48 @@ class TestIntegralBirikmesi(unittest.TestCase):
                 first = c.steering
         # Integral birikseydi 19 sn'de direksiyon ~0,08 rad daha kayardi
         self.assertAlmostEqual(c.steering, first, places=3)
+
+    def test_odom_05_odom_bozuk_ama_rb_birakilmis(self):
+        # 23 Kasim: odom hep 0,864 dedi. RB birakilinca arac duruyor, integral birikmemeli.
+        pid = FakePID()
+        core = started_core(pid)
+        core.on_joy(0.05, lb_pressed=False, start_pressed=False, rb_pressed=False)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.864)
+        c = core.step(0.05)
+        self.assertGreater(c.speed, 0.0)
+        self.assertFalse(pid.last_integrate)
+
+    def test_odom_06_rb_basili_ve_hiz_yeterli_biriktirir(self):
+        pid = FakePID()
+        core = started_core(pid)
+        core.on_joy(0.05, lb_pressed=False, start_pressed=False, rb_pressed=True)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.864)
+        core.step(0.05)
+        self.assertTrue(pid.last_integrate)
+
+    def test_odom_07_hiz_motor_sinirinin_altinda(self):
+        # Odom bozuk (0,864), RB basili, ama karar 0,15 veriyor: motor donmez.
+        pid = FakePID()
+        core = DecisionCore(pid, fsm=DecisionFSM({"SPEED_DRIVE": 0.15}))
+        all_sensors(core, 0.0)
+        core.on_joy(0.0, lb_pressed=False, start_pressed=True)
+        core.step(0.0)
+        core.on_joy(0.05, lb_pressed=False, start_pressed=False, rb_pressed=True)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.864)
+        c = core.step(0.05)
+        self.assertAlmostEqual(c.speed, 0.15)
+        self.assertFalse(pid.last_integrate)
+
+    def test_odom_08_rb_bilgisi_yoksa_engellemez(self):
+        # /joy hic gelmediyse (RB bilinmiyor) eski davranis: odometriye bakar.
+        pid = FakePID()
+        core = started_core(pid)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.step(0.05)
+        self.assertTrue(pid.last_integrate)
 
 
 if __name__ == "__main__":
