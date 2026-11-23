@@ -66,10 +66,10 @@ ipcMain.handle("jetson:prepare", async (e, { hosts, password, remember }) => {
   else if (password && remember) savePassword(password);
   return r;
 });
-ipcMain.handle("jetson:shutdown", async (e, { host, powerOff }) => {
+ipcMain.handle("jetson:shutdown", async (e, { host, mode }) => {
   const pw = loadPassword();
   if (!pw) return { ok: false, message: "Önce bir kez 'Araca Bağlan' ile şifre girin" };
-  try { return await jetson.shutdown({ host, password: pw, powerOff }); }
+  try { return await jetson.shutdown({ host, password: pw, mode }); }
   catch (err) { return { ok: false, message: String(err.message || err) }; }
 });
 

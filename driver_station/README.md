@@ -37,17 +37,20 @@ Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutlar
 | Jetson'ı bul | Önce son kullanılan adres, sonra `ubuntu.local`, sonra laptopun bağlı olduğu ağın taraması. Hotspot'ta IP değişse de bulur |
 | SSH | `nvidia` kullanıcısıyla bağlanır. Şifre bir kez sorulur, işletim sisteminin anahtarlığıyla şifrelenip **sadece o bilgisayarda** saklanır |
 | Saat | Jetson'ın saatini laptopun saatine eşitler (Jetson'da saat pili yok) |
-| OpenZeka sistemi | `~/marc-ros2-updated/start_teleop.sh`'i arka planda açar (`tmux` oturumu: `bringup`), LiDAR ve joystick gelene kadar bekler |
+| OpenZeka sistemi | Esma'nın açılış sırası: `ros2 launch f1tenth_stack bringup_launch.py` (`tmux` oturumu: `bringup`), 30 sn bekler, `ros2 daemon`'u yeniden başlatır, `/scan` ve `/sensors/core`'dan veri geliyor mu bakar. Gelmiyorsa ne yapılacağını yazar (LiDAR USB'si ya da 4S soketi) |
 | AutoTrack düğümleri | `./scripts/start_autotrack.sh` (karar, şerit, engel, tanıyıcı, telemetri, köprü) |
 | Köprü | Cevap verince arayüz kendisi bağlanır |
 
 - Zaten açık olan adımlar atlanır. Her şey zaten çalışıyorsa düğme SSH'a hiç girmeden doğrudan bağlanır.
+- OpenZeka sistemi açık ama LiDAR ya da motor sürücüsü veri göndermiyorsa kapatıp yeniden açar.
+- AutoTrack düğümleri **hiçbir zaman yeniden başlatılmaz**: durdurup açmak düğümleri birbirinden koparıyor. Sorun çıkarsa ⚙ → **Jetson'ı yeniden başlat**, 2 dakika sonra tekrar **Araca Bağlan**.
+- Kd artık yaml'da 0,1; açılışta `ros2 param set` gerekmez.
 - Araç **hiçbir zaman kendiliğinden Enable olmaz.** Bağlandıktan sonra Disable'da bekler.
 - Hangi adımda sorun çıktıysa o satır kırmızı olur ve sebebi yazar. Kayıtlar Jetson'da `~/autotrack_logs/bringup_latest.log` ve `launch_latest.log`.
-- Ayarlar (⚙) altında: **Düğümleri durdur**, **Jetson'ı kapat** (önce düğümleri durdurur), **Şifreyi unut**.
+- Ayarlar (⚙) altında: **Jetson'ı yeniden başlat**, **Jetson'ı kapat** (önce düğümleri durdurur), **Şifreyi unut**.
 - Sadece masaüstü uygulamasında var; tarayıcıdan açılan arayüzde bu düğme görünmez.
 
-**Ön koşul:** Jetson ve laptop aynı Wi-Fi'da (ya da aynı telefon hotspot'unda) olmalı. Jetson o ağa bir kez bağlandıysa her açılışta kendisi bağlanır. **Mac:** ilk taramada "yerel ağdaki aygıtları bulma" izni sorulur, **İzin Ver** deyin; yoksa Jetson bulunamaz.
+**Ön koşul:** Önce 3S ve 4S takılı olmalı (4S'in sarı soketi sonuna kadar), Jetson açılıp 2 dakika beklenmeli. Jetson ve laptop aynı Wi-Fi'da (ya da aynı telefon hotspot'unda) olmalı. Jetson o ağa bir kez bağlandıysa her açılışta kendisi bağlanır. **Mac:** ilk taramada "yerel ağdaki aygıtları bulma" izni sorulur, **İzin Ver** deyin; yoksa Jetson bulunamaz.
 
 ## Güvenlik kuralları
 
