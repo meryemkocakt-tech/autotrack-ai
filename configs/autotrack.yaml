@@ -39,6 +39,13 @@ pid:
 # ---------------------------------------------------------------------------
 speed_limiter:
   max_speed: 0.6          # m/s
+  # Virajda yavaslama (FR-19, src/control/curve_speed.py). Canli ayar:
+  #   ros2 param set /speed_limiter_node curve_min_speed 0.15
+  curve_enabled: true
+  curve_steer_start: 0.12 # rad: bunun altinda hiz degismez
+  curve_steer_full: 0.26  # rad: sag direksiyon siniri; burada hiz curve_min_speed
+  curve_min_speed: 0.20   # m/s
+  curve_accel: 0.30       # m/s^2: viraj cikisinda hizlanma
 
 # ---------------------------------------------------------------------------
 # Esma: joystick tuslari (ros2 topic echo /joy ile kontrol edilecek)

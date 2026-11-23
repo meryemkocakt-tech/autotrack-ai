@@ -44,6 +44,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "decision"))
 
 from pid_controller import PIDController   # noqa: E402
+from curve_speed import CurveSpeed         # noqa: E402  (FR-19 virajda yavaslama)
 
 WHEELBASE = 0.25
 STEER_LEFT_MAX = 0.31      # rad, olculen
@@ -106,10 +107,11 @@ class Track:
 def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
              direction="sol", lookahead=0.35, delay=0.10, lane_hz=15.0, ctrl_hz=20.0,
              noise_lat=0.01, noise_head=0.03, servo_tau=0.10, laps=1.0, seed=1,
-             lat_ahead=0.0, csv_path=None):
+             lat_ahead=0.0, csv_path=None, curve=None):
     """
     Bir (veya birkac) tur surer. direction: "sol" = virajlar sola, "sag" = saga.
     Sonuc sozlugu: tamamlandi mi, en buyuk sapma, RMS, direksiyon sinirda gecen oran...
+    curve: CurveSpeed verilirse hiz speed_limiter_node'daki gibi virajda duser (FR-19).
     """
     rnd = random.Random(seed)
     track = Track(radius=radius)
@@ -126,7 +128,11 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
 
     dt = 0.002
     t = 0.0
-    total_time = laps * track.length / speed
+    v_cmd = speed                      # karar dugumunun istedigi hiz
+    v = speed                          # aracin o anki hizi (virajda yavaslama sonrasi)
+    v_min = min(speed, curve.p["min_speed"]) if curve is not None else speed
+    total_time = laps * track.length / max(v_min, 1e-3)
+    v_sum, v_n = 0.0, 0
     idx = i0
     travelled = 0
     last_idx = idx
@@ -190,6 +196,10 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
                 if lines == 0:
                     lost_time += 1.0 / ctrl_hz
                 cmd = pid.compute(pid_error(lat_m, head_m, heading_gain), lines, t)
+                if curve is not None:
+                    v = curve.apply(v_cmd, cmd, t)
+                v_sum += v
+                v_n += 1
                 ctrl_steps += 1
                 lats.append(lat_m if lines else None)
                 real = max(-STEER_RIGHT_MAX, min(STEER_LEFT_MAX, cmd))
@@ -198,11 +208,11 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
                 if csv_path is not None:
                     rows.append({
                         "t_s": round(t, 3), "state": "DRIVE", "reasons": "",
-                        "manual": 0, "speed_cmd": speed, "steering_cmd": round(cmd, 4),
-                        "speed_out": speed,
+                        "manual": 0, "speed_cmd": v_cmd, "steering_cmd": round(cmd, 4),
+                        "speed_out": round(v, 4),
                         "lateral_error_m": round(lat_m, 4) if lines else "",
                         "line_count": lines, "obstacle_m": 3.0, "obstacle_valid": 1,
-                        "detections": "", "odom_speed_mps": speed,
+                        "detections": "", "odom_speed_mps": round(v, 4),
                         "camera_fps": 15.0, "lane_fps": lane_hz, "detections_fps": 15.0,
                         "detection_latency_ms": 90.0,
                     })
@@ -210,9 +220,9 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
         # --- servo ve arac hareketi ---
         target = max(-STEER_RIGHT_MAX, min(STEER_LEFT_MAX, cmd))
         steer += (target - steer) * min(1.0, dt / servo_tau)
-        x += speed * math.cos(yaw) * dt
-        y += speed * math.sin(yaw) * dt
-        yaw = wrap(yaw + speed / WHEELBASE * math.tan(steer) * dt)
+        x += v * math.cos(yaw) * dt
+        y += v * math.sin(yaw) * dt
+        yaw = wrap(yaw + v / WHEELBASE * math.tan(steer) * dt)
         t += dt
 
     if csv_path is not None:
@@ -232,6 +242,8 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
         "rms_sapma_cm": round(100 * math.sqrt(sum(v * v for v in good) / len(good)), 1) if good else None,
         "direksiyon_sinirda_%": round(100.0 * sats / max(1, ctrl_steps), 1),
         "serit_kayip_sn": round(lost_time, 2),
+        "ort_hiz": round(v_sum / v_n, 3) if v_n else None,
+        "sure_sn": round(t, 1),
     }
 
 
@@ -242,8 +254,9 @@ def gerekli_direksiyon(radius):
 
 def _satir(r):
     durum = "GECTI" if r["tamamlandi"] else ("CIKTI" if r["seritten_cikti"] else "BITMEDI")
-    return "%-7s max %5.1f cm  rms %5s cm  sinirda %%%5.1f  serit kayip %4.1f sn" % (
-        durum, r["max_sapma_cm"], r["rms_sapma_cm"], r["direksiyon_sinirda_%"], r["serit_kayip_sn"])
+    return "%-7s max %5.1f cm  rms %5s cm  sinirda %%%5.1f  serit kayip %4.1f sn  ort hiz %.2f m/s" % (
+        durum, r["max_sapma_cm"], r["rms_sapma_cm"], r["direksiyon_sinirda_%"], r["serit_kayip_sn"],
+        r["ort_hiz"] or 0.0)
 
 
 def main():
@@ -259,7 +272,18 @@ def main():
                     help="kameranin yanal sapmayi aracin kac m onunde olctugu (bilinmiyor; 0-0.4 deneyin)")
     ap.add_argument("--tara", action="store_true", help="Kp x heading_gain tablosu")
     ap.add_argument("--csv", help="telemetri bicimli CSV dosyasi yaz")
+    ap.add_argument("--viraj-yavas", action="store_true",
+                    help="virajda yavaslamayi ac (FR-19, speed_limiter_node ile ayni ayarlar)")
+    ap.add_argument("--min-hiz", type=float, default=None, help="virajda en dusuk hiz (m/s)")
     a = ap.parse_args()
+
+    def curve():
+        if not a.viraj_yavas:
+            return None
+        c = CurveSpeed()
+        if a.min_hiz is not None:
+            c.set_params(min_speed=a.min_hiz)
+        return c
 
     need = gerekli_direksiyon(a.r)
     print("Viraj yaricapi %.2f m -> gereken direksiyon %.3f rad (sol sinir %.2f, sag sinir %.2f)"
@@ -281,14 +305,14 @@ def main():
                 cells = []
                 for hg in hgs:
                     r = simulate(kp=kp, ki=a.ki, kd=a.kd, heading_gain=hg, speed=a.v,
-                                 radius=a.r, direction=yon, lat_ahead=a.onden)
+                                 radius=a.r, direction=yon, lat_ahead=a.onden, curve=curve())
                     cells.append("%8s" % ("X" if not r["tamamlandi"] else "%.1f" % r["max_sapma_cm"]))
                 print("   %5.1f    " % kp + "".join(cells))
         return
 
     for yon in yonler:
         r = simulate(kp=a.kp, ki=a.ki, kd=a.kd, heading_gain=a.hg, speed=a.v, radius=a.r,
-                     direction=yon, lat_ahead=a.onden, csv_path=(a.csv if len(yonler) == 1 or yon == "sag" else None)
+                     direction=yon, lat_ahead=a.onden, curve=curve(), csv_path=(a.csv if len(yonler) == 1 or yon == "sag" else None)
                      if a.csv else None)
         print("%s virajlar: %s" % (yon.upper(), _satir(r)))
     if a.csv:
