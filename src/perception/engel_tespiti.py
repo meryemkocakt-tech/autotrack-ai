@@ -51,6 +51,28 @@ def _ortanca(ham):
     return float(np.median(_gecmis))
 
 
+TEKER_ARASI_M  = 0.25      # On-arka dingil arasi (koridorun bukulmesi icin)
+MIN_DIREKSIYON = 0.02      # Bundan kucuk direksiyonda koridor duz
+_DIR = {'aci': 0.0}        # son HAREKET HALINDEKI direksiyon (rad, + sola)
+
+
+def direksiyon_guncelle(aci, hiz):
+    """obstacle_node /ackermann_cmd geldikce cagirir. Arac dururken gelen 0 yok sayilir;
+    yoksa durduktan sonra koridor duzlesir, duvari gorur ve arac hic kalkmaz."""
+    if abs(hiz) > 0.05:
+        _DIR['aci'] = float(aci)
+
+
+def _yol_ortasi(x):
+    """Aracin gidecegi yayin her x'teki yanal konumu (m, + sol)."""
+    d = _DIR['aci']
+    if abs(d) < MIN_DIREKSIYON:
+        return 0.0
+    R = TEKER_ARASI_M / math.tan(d)                 # (+) sola donus
+    xx = np.clip(x, 0.0, abs(R) * 0.999)
+    return np.sign(R) * (abs(R) - np.sqrt(R * R - xx * xx))
+
+
 def engel_bul(scan, angle_min=None, angle_increment=None):
     """LiDAR taramasindan on engeli ve yan seridi kontrol eder.
 
@@ -79,7 +101,10 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     guvenilir = toplam_on > 0 and np.count_nonzero(on_bolge & olcum) >= 0.5 * toplam_on
 
     # On koridor: aracin genisligi kadar serit, X_MIN_M'den MAX_BAKIS_M'e kadar
-    koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y) < ARAC_YARI_EN_M)
+    # Koridor aracin gidecegi yaya gore bukulur: virajda dis duvar engel sayilmaz,
+    # aracin gidecegi yolun ustundeki engel yine gorulur (23 Kasim, 2. viraj).
+    yc = _yol_ortasi(x)
+    koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y - yc) < ARAC_YARI_EN_M)
     xs = np.sort(x[koridor])
     if len(xs) >= MIN_NOKTA:
         ham = float(xs[MIN_NOKTA - 1])   # tek bir gurultu noktasina kanmamak icin 3. en yakin nokta

@@ -29,6 +29,7 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak.
 # -----------------------------------------------------------------------------
 
 from engel_tespiti import engel_bul
+import engel_tespiti as _ET
 
 
 def engeli_hesapla(mesafeler, acilar):
@@ -47,6 +48,7 @@ from rclpy.node import Node                   # noqa: E402
 from rclpy.qos import qos_profile_sensor_data # noqa: E402
 from sensor_msgs.msg import LaserScan         # noqa: E402
 from geometry_msgs.msg import Vector3         # noqa: E402
+from ackermann_msgs.msg import AckermannDriveStamped  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -61,6 +63,9 @@ class ObstacleNode(Node):
         cfg = load_config()
         self.cfg = cfg["obstacle"]         # Sevval'in kendi ayarlari
         # Sensor QoS (BEST_EFFORT): LiDAR surucusu hangi modda yayin yaparsa yapsin veri gelir.
+        # Virajda engel koridorunu bukmek icin aracin direksiyon acisi (Sevval, 23 Kasim)
+        self.create_subscription(AckermannDriveStamped, "/ackermann_cmd",
+                                 lambda k: _ET.direksiyon_guncelle(k.drive.steering_angle, k.drive.speed), 10)
         self.create_subscription(LaserScan, cfg["topics"]["lidar"], self._scan_cb,
                                  qos_profile_sensor_data)
         self.pub = self.create_publisher(Vector3, cfg["topics"]["obstacle"], 10)
