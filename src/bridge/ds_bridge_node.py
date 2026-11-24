@@ -14,6 +14,7 @@ Arac olmadan laptopta deneme (ROS gerekmez, sahte veri):
 Sonra uygulamada adres: Jetson icin 192.168.137.48, demo icin 127.0.0.1 (port 5805).
 """
 
+import json
 import argparse
 import math
 import os
@@ -81,6 +82,8 @@ def run_ros(cfg, hub):
             self.create_subscription(Vector3, tp["obstacle"], lambda m: hub.update(
                 "obstacle", obstacle_m=m.x, obstacle_valid=m.y > 0.5, side_free=m.z > 0.5), 10)
             self.create_subscription(Detection2DArray, tp["detections"], self._dets, 10)
+            self.create_subscription(String, tp.get("det_notes", "/autotrack/det_notes"),
+                                     self._notes, 10)
             self.create_subscription(String, tp["state"], lambda m: hub.update("state", state=m.data), 10)
             self.create_subscription(String, tp["reasons"], lambda m: hub.update(
                 "reasons", reasons=[r for r in m.data.split("; ") if r]), 10)
@@ -118,6 +121,13 @@ def run_ros(cfg, hub):
                                 "cx": d.bbox.center.x, "cy": d.bbox.center.y,
                                 "w": d.bbox.size_x, "h": d.bbox.size_y})
             hub.update("detections", detections=out)
+
+        def _notes(self, m):
+            try:
+                notes = json.loads(m.data)
+            except ValueError:
+                return
+            hub.update("det_notes", det_notes=notes if isinstance(notes, list) else [])
 
         def _camera(self, m):
             hub.update("camera", src_w=m.width, src_h=m.height)
@@ -227,6 +237,11 @@ def run_demo(cfg, hub, port):
         hub.update("lane", lateral=lateral, heading=0.2 * math.sin(t * 0.25), lines=2)
         hub.update("obstacle", obstacle_m=obstacle, obstacle_valid=True, side_free=True)
         hub.update("detections", detections=dets)
+        hub.update("det_notes", det_notes=[
+            {"cls": d["cls"], "score": d["score"], "h": round(d["h"]), "cx": round(d["cx"]), "need_h": 85,
+             "status": "react" if d["h"] >= 85 else "far",
+             "text": "DUR levhasi: 3 sn bekleniyor" if d["h"] >= 85
+                     else "uzak (%d/85 px), henuz tepki yok" % d["h"]} for d in dets])
         hub.update("joy", joy_lb=lb, joy_start=False)
         hub.update("lidar")
         hub.update("battery", battery_v=battery + random.gauss(0, 0.01))

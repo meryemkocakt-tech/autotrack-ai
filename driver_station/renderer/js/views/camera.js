@@ -1,6 +1,7 @@
 // Orta panel: canli kamera (MJPEG), uzerinde mod rozeti, sebepler, tespit kutulari, serit cetveli.
 import { store } from "../store.js";
 import { url } from "../connection.js";
+import { NOTE_TR } from "./telemetry.js";
 
 const $ = (id) => document.getElementById(id);
 let streamOn = false;
@@ -112,7 +113,10 @@ function drawOverlay(st) {
     const color = /red|stop/.test(d.cls) ? "#ff5a4f" : /green/.test(d.cls) ? "#22c55e"
                 : /yellow|pedestrian/.test(d.cls) ? "#f5a524" : "#3b9eff";
     g.strokeStyle = color; g.lineWidth = 2; g.strokeRect(x, y, w, h);
-    const label = `${d.cls} ${(d.score * 100).toFixed(0)}% · ${Math.round(d.h)}px`;
+    // Karar motorunun bu tespite ne yaptigi: ayni sinif, yakin konum
+    const n = (r.det_notes || []).find((x) => x.cls === d.cls && Math.abs(x.cx - d.cx) < 40);
+    const label = `${d.cls} ${(d.score * 100).toFixed(0)}% · ${Math.round(d.h)}` +
+      (n?.need_h ? `/${n.need_h}px` : "px") + (n ? ` · ${NOTE_TR[n.status] || n.status}` : "");
     const tw = g.measureText(label).width + 10;
     g.fillStyle = color; g.fillRect(x, y - 18, tw, 18);
     g.fillStyle = "#000"; g.fillText(label, x + 5, y - 5);

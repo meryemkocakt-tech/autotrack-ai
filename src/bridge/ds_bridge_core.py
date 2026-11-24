@@ -313,6 +313,7 @@ class Hub:
             "obstacle": {"distance": v.get("obstacle_m"), "valid": v.get("obstacle_valid"),
                          "side_free": v.get("side_free")},
             "detections": v.get("detections", []),
+            "det_notes": v.get("det_notes", []),
             "joy": {"lb": v.get("joy_lb", False), "start": v.get("joy_start", False)},
             "camera": {"width": self.frames.size[0], "height": self.frames.size[1],
                        "src_width": v.get("src_w"), "src_height": v.get("src_h")},

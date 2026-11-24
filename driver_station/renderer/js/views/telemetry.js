@@ -1,5 +1,30 @@
 // Sag panel: hiz, direksiyon, serit, engel, tespitler, joystick.
+import { addEvent } from "../store.js";
+
 const $ = (id) => document.getElementById(id);
+
+// Karar motorunun her tespite ne yaptigi (/autotrack/det_notes, 24 Kasim)
+export const NOTE_TR = { react: "TEPKİ", far: "uzak", low: "düşük güven", ignored: "yok sayıldı", unknown: "kullanılmıyor" };
+const NOTE_CLS = { react: "red", far: "", low: "", ignored: "amber", unknown: "" };
+const NOTE_LEVEL = { react: "ok", far: "info", low: "info", ignored: "warn", unknown: "info" };
+const lastNote = new Map();   // sinif -> { status, seen }
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// Durum degisince (ilk goruldu / uzak -> tepki / tepki -> yok sayildi) Olaylar'a bir satir yaz.
+// Boylece sonradan "levha goruldu ama neden durmadi" listeden okunur.
+function logNoteChanges(notes) {
+  const now = Date.now();
+  for (const n of notes) {
+    const prev = lastNote.get(n.cls);
+    if (!prev || prev.status !== n.status) {
+      const msg = `${n.cls} %${Math.round(n.score * 100)}: ${n.text}`;
+      queueMicrotask(() => addEvent(NOTE_LEVEL[n.status] || "info", msg));
+    }
+    lastNote.set(n.cls, { status: n.status, seen: now });
+  }
+  for (const [k, v] of lastNote) if (now - v.seen > 3000) lastNote.delete(k);   // 3 sn gorulmediyse unut
+}
 const MAX_STEER = 0.34;          // rad (configs/autotrack.yaml pid.max_steering)
 
 const fmt = (v, d = 2, unit = "") => (v == null || Number.isNaN(v) ? "—" : `${v.toFixed(d)}${unit}`);
@@ -47,6 +72,15 @@ export function renderTelemetry(st) {
     box.dataset.z = d < 0.5 ? "stop" : d < 1.0 ? "slow" : "";
   }
 
+  const notes = r?.det_notes || [];
+  if (notes.length) {
+    logNoteChanges(notes);
+    $("detChips").innerHTML = notes.map((n) =>
+      `<div class="det-note ${NOTE_CLS[n.status] || ""}"><b>${esc(n.cls)} %${Math.round(n.score * 100)}` +
+      `${n.need_h ? ` · ${n.h}/${n.need_h} px` : ""}</b><span>${NOTE_TR[n.status] || n.status}: ${esc(n.text)}</span></div>`
+    ).join("");
+    return;
+  }
   const dets = r?.detections || [];
   $("detChips").innerHTML = dets.length
     ? dets.map((x) => {

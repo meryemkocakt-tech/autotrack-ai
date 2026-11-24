@@ -294,6 +294,13 @@ body[data-enabled="false"][data-conn="connected"] .rs-value { color: var(--red);
 .obst[data-z="slow"] .obst-fill { background: var(--amber); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
 .chip { padding: 4px 9px; border-radius: 999px; font: 11px var(--mono); background: #1d242c; border: 1px solid var(--line-2); }
+.det-note { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 9px; border-radius: 7px;
+  background: #1d242c; border: 1px solid var(--line-2); font: 11px var(--mono); }
+.det-note span { color: var(--muted); }
+.det-note.red { border-color: #ff3b3088; }
+.det-note.red b { color: #ffb4ae; }
+.det-note.amber { border-color: #f5a52488; }
+.det-note.amber b { color: #ffd48a; }
 .chip.red { border-color: #ff3b3088; color: #ffb4ae; }
 .chip.green { border-color: #22c55e88; color: #9df0bd; }
 .chip.amber { border-color: #f5a52488; color: #ffd48a; }
