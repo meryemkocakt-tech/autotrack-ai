@@ -42,7 +42,7 @@ Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutlar
 | Köprü | Cevap verince arayüz kendisi bağlanır |
 
 - Zaten açık olan adımlar atlanır. Her şey zaten çalışıyorsa düğme SSH'a hiç girmeden doğrudan bağlanır.
-- OpenZeka sistemi açık ama LiDAR ya da motor sürücüsü veri göndermiyorsa kapatıp yeniden açar.
+- LiDAR veri göndermiyorsa durur ve ne yapılacağını yazar (USB'yi çıkar tak). Motor sürücüsü veri göndermiyorsa sadece uyarır ve devam eder: araç hareket edemez ama uygulama, kamera ve LiDAR motorsuz da denenebilir.
 - AutoTrack düğümleri **hiçbir zaman yeniden başlatılmaz**: durdurup açmak düğümleri birbirinden koparıyor. Sorun çıkarsa ⚙ → **Jetson'ı yeniden başlat**, 2 dakika sonra tekrar **Araca Bağlan**.
 - Kd artık yaml'da 0,1; açılışta `ros2 param set` gerekmez.
 - Araç **hiçbir zaman kendiliğinden Enable olmaz.** Bağlandıktan sonra Disable'da bekler.
