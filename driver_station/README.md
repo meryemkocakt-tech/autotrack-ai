@@ -28,6 +28,15 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
 - **Sesli uyarılar:** Enable, Disable, bağlantı kopması ve kritik akü için.
 - **Saha ayarları:** Ekran uyumaz. Pencere arkadayken de bağlantı sinyali kesilmez.
 
+## Kurulum (terminal gerekmez)
+
+**Kurulum dosyası (önerilen):** GitHub'da **Actions → "Driver Station kurulum dosyalari" → Run workflow**. ~5 dk sonra aynı sayfanın altındaki **Artifacts** bölümünden indir:
+- **Windows:** `AutoTrack-Driver-Station-...-win-x64.exe` → çift tıkla, kur. Masaüstünde ve Başlat menüsünde simgesi olur. İlk açılışta "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır** (dosya imzasız).
+- **Mac:** `.dmg` → uygulamayı Applications'a sürükle. İlk açılışta **sağ tık → Aç** (imzasız).
+Kod güncellenince workflow tekrar çalıştırılır, yeni sürüm eskisinin üstüne kurulur.
+
+**Kurulum dosyası olmadan (Windows):** `driver_station/AutoTrack-Driver-Station.bat` dosyasına çift tıkla. Masaüstüne kısayol için: sağ tık → Gönder → Masaüstü (kısayol oluştur). Node.js kurulu olmalı.
+
 ## Araca Bağlan (tek tık, Wi-Fi)
 
 Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutların yerini alır:
