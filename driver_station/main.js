@@ -9,6 +9,14 @@ const jetson = require("./jetson");
 let win = null;
 let blockerId = null;
 
+// Pencere arkada kalınca "buradayım" sinyali yavaşlamasın (24 Kasım, Windows: pencere başka
+// pencerelerin altında kalınca Driver Station bağlantısı koptu, pencereye tıklayınca geri geldi).
+// backgroundThrottling tek başına yetmiyor: Windows'ta Chromium örtülen pencereyi "gizli" sayıp
+// zamanlayıcıları yavaşlatıyor. Bu üç ayar onu kapatır.
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1440,
