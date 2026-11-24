@@ -129,6 +129,7 @@ function runScript(conn, script, timeoutMs = 60000) {
 }
 
 const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+const sudo = (pw, cmd) => `printf '%s\\n' ${q(pw)} | sudo -S -p '' ${cmd}`;
 
 function envPrefix(o) {
   return [
@@ -198,6 +199,18 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
     } else {
       step("clock", "skip", "Zaten doğru");
     }
+
+    // Wi-Fi güç tasarrufu: Jetson'ın Wi-Fi kartı uyuyunca Driver Station mesajları gecikip
+    // bağlantı saniyede bir kopuyordu (23 Kasım, hotspot). Her bağlanışta hemen kapatılır,
+    // o an bağlı olunan ağın ayarında da kalıcı kapatılır (Jetson yeniden açılınca da kapalı kalsın).
+    await runScript(conn, [
+      "for d in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do",
+      "  " + sudo(password, "iw dev $d set power_save off") + " 2>/dev/null",
+      "done",
+      "u=$(nmcli -t -f UUID,TYPE,ACTIVE connection show 2>/dev/null | awk -F: '$2==\"802-11-wireless\" && $3==\"yes\"{print $1}')",
+      "[ -n \"$u\" ] && " + sudo(password, "nmcli connection modify $u 802-11-wireless.powersave 2") + " 2>/dev/null",
+      "true",
+    ].join("\n"), 15000).catch(() => {});
 
     // OpenZeka sistemi (Esma'nın 23 Kasım açılış sırası: bringup bir kere, sonra /scan ve /sensors/core kontrolü)
     step("bringup", "run", "OpenZeka sistemi kontrol ediliyor…");

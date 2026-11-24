@@ -45,6 +45,7 @@ Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutlar
 - LiDAR veri göndermiyorsa durur ve ne yapılacağını yazar (USB'yi çıkar tak). Motor sürücüsü veri göndermiyorsa sadece uyarır ve devam eder: araç hareket edemez ama uygulama, kamera ve LiDAR motorsuz da denenebilir.
 - AutoTrack düğümleri **hiçbir zaman yeniden başlatılmaz**: durdurup açmak düğümleri birbirinden koparıyor. Sorun çıkarsa ⚙ → **Jetson'ı yeniden başlat**, 2 dakika sonra tekrar **Araca Bağlan**.
 - Kd artık yaml'da 0,1; açılışta `ros2 param set` gerekmez.
+- Her bağlanışta Jetson'ın **Wi-Fi güç tasarrufunu kapatır**, bağlı olunan ağda kalıcı olarak da. Wi-Fi kartı uyuyunca Driver Station mesajları gecikip bağlantı saniyede bir kopuyordu.
 - Araç **hiçbir zaman kendiliğinden Enable olmaz.** Bağlandıktan sonra Disable'da bekler.
 - Hangi adımda sorun çıktıysa o satır kırmızı olur ve sebebi yazar. Kayıtlar Jetson'da `~/autotrack_logs/bringup_latest.log` ve `launch_latest.log`.
 - Ayarlar (⚙) altında: **Jetson'ı yeniden başlat**, **Jetson'ı kapat** (önce düğümleri durdurur), **Şifreyi unut**.
