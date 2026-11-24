@@ -215,7 +215,7 @@ body[data-enabled="false"][data-conn="connected"] .rs-value { color: var(--red);
 .camera img, .camera canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
 }
-.camera img[hidden] { display: none; }
+.camera img[hidden], .camera canvas[hidden] { display: none; }
 .cam-empty {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 8px; color: var(--dim); font-size: 14px;

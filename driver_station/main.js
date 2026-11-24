@@ -5,6 +5,7 @@ const { app, BrowserWindow, Menu, powerSaveBlocker, shell, ipcMain, safeStorage 
 const path = require("path");
 const fs = require("fs");
 const jetson = require("./jetson");
+const { createHeartbeat } = require("./heartbeat");
 
 let win = null;
 let blockerId = null;
@@ -16,6 +17,38 @@ let blockerId = null;
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
+
+// Ekran karti kapali (25 Kasim): Windows'ta uygulama iki kez hata yazmadan siyah ekrana dustu.
+// Arayuz basit, ekran kartina ihtiyaci yok; bu tur cokmelerin en sik sebebi GPU sureci.
+app.disableHardwareAcceleration();
+
+// ---------------------------------------------------------------- cokme kaydi
+const crashLog = () => path.join(app.getPath("userData"), "cokme-kaydi.txt");
+let lastCrash = null;          // yeniden yuklenen arayuze "neden" gostermek icin
+function logCrash(what) {
+  if (uiMemMb != null) what += `, son bellek ${uiMemMb} MB`;
+  lastCrash = { what, at: new Date().toLocaleTimeString("tr-TR") };
+  try { fs.appendFileSync(crashLog(), `${new Date().toISOString()}  ${what}\n`); } catch { /* yok */ }
+}
+
+// "Buradayim" sinyali ana surecten (heartbeat.js)
+const toUi = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
+const hb = createHeartbeat({
+  onRtt: (ms) => toUi("hb:rtt", ms),
+  onSlow: (gapMs, fails) => toUi("hb:slow", gapMs, fails),
+});
+
+// Bellek takibi: cokme olursa kayda o anki arayuz bellegi de yazilsin (sizinti mi, degil mi)
+let uiMemMb = null;
+setInterval(() => {
+  try {
+    const m = app.getAppMetrics().find((p) => p.type === "Tab" || p.type === "Renderer");
+    if (m) uiMemMb = Math.round(m.memory.workingSetSize / 1024);
+  } catch { /* yok */ }
+}, 30000);
+ipcMain.on("hb:target", (e, t) => hb.setTarget(t));
+ipcMain.on("hb:alive", () => hb.uiAlive());
+ipcMain.handle("app:lastCrash", () => { const c = lastCrash; lastCrash = null; return c; });
 
 function createWindow() {
   win = new BrowserWindow({
@@ -35,6 +68,22 @@ function createWindow() {
     }
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
+
+  // Arayuz cokerse ya da donarsa: kaydet ve kendini yeniden yukle. Bu arada sinyal kesildigi
+  // icin arac zaten Disable olur; yeniden yuklenince tekrar Enable'a basmak gerekir.
+  win.webContents.on("render-process-gone", (e, details) => {
+    logCrash(`arayuz coktu (${details.reason}, kod ${details.exitCode})`);
+    setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 500);
+  });
+  let hangTimer = null;
+  win.on("unresponsive", () => {
+    clearTimeout(hangTimer);
+    hangTimer = setTimeout(() => {
+      logCrash("arayuz 4 sn cevap vermedi");
+      if (win && !win.isDestroyed()) win.webContents.forcefullyCrashRenderer();
+    }, 4000);
+  });
+  win.on("responsive", () => clearTimeout(hangTimer));
   // Dis baglantilar tarayicida acilsin
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);

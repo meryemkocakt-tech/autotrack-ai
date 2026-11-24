@@ -58,10 +58,11 @@ Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutlar
 1. Uygulama açılınca araç **Disable**'dadır.
 2. **Space** ya da **Enter** = Disable. Pencere seçiliyken her an çalışır. Enter, yazı kutusundayken bile çalışır.
 3. Enable için ekrandaki ENABLE düğmesine basın ya da **[ ] \\** tuşlarına aynı anda basın.
-4. Uygulama saniyede 10 kez Jetson'a "buradayım" der. **0,5 sn ses gelmezse araç Disable olur.** Laptop kapanırsa, kablo çıkarsa ya da uygulama donarsa da aynısı olur. Bağlantı geri gelince tekrar Enable'a basmak gerekir.
-5. Köprü düğümü çökerse karar düğümü 0,5 sn sonra kendisi durur (`DS_TIMEOUT`).
-6. **Joystick LB her şeyden önce gelir.** Uygulama ne derse desin LB basılıyken araç manueldedir.
-7. Uygulama motora doğrudan komut göndermez. Komut zinciri değişmedi: karar düğümü → hız sınırlayıcı (0,6 m/s tavan) → öncelik seçici → motor.
+4. Uygulama saniyede 10 kez Jetson'a "buradayım" der. **1 sn ses gelmezse araç Disable olur.** Sinyal uygulamanın arka plan sürecinden gider, kamera akışıyla yarışmaz. Ekran donar ya da çökerse sinyal de kesilir. Laptop kapanırsa, kablo çıkarsa ya da uygulama donarsa da aynısı olur. Bağlantı geri gelince tekrar Enable'a basmak gerekir.
+5. Köprü düğümü çökerse karar düğümü 1 sn sonra kendisi durur (`DS_TIMEOUT`).
+6. Ekran çökerse ya da 4 sn donarsa uygulama kendini yeniden yükler, sebebi Olaylar'a ve `cokme-kaydi.txt`'ye (uygulama veri klasörü) yazılır. Araç bu arada Disable olur.
+7. **Joystick LB her şeyden önce gelir.** Uygulama ne derse desin LB basılıyken araç manueldedir.
+8. Uygulama motora doğrudan komut göndermez. Komut zinciri değişmedi: karar düğümü → hız sınırlayıcı (0,6 m/s tavan) → öncelik seçici → motor.
 
 > **Bilinen kısıt:** OpenZeka'nın öncelik seçicisi otonom komutları ancak joystick'te Start **basılı tutulurken** geçiriyor (16 Kasım'da görüldü). Bu ayar değişmedikçe laptoptan Enable tek başına aracı hareket ettirmez, Start'ı da basılı tutmak gerekir. Disable ise her zaman durdurur.
 
@@ -136,5 +137,5 @@ Mac kurulum dosyası Mac'te, Windows kurulum dosyası Windows'ta üretilir.
 ## Araçta doğrulanacaklar
 - [ ] Batarya kanalı: `ros2 topic list | grep sensors`. VESC `/sensors/core` yayınlıyor mu, `vesc_msgs` kurulu mu? Değilse batarya paneli "VESC verisi yok" der, gerisi çalışır.
 - [ ] Jetson'da 5805 portu açık mı? Laptoptan `http://192.168.137.48:5805/api/status` tarayıcıda açılmalı.
-- [ ] Bağlantı kopma testi: tekerlekler havadayken Enable → Ethernet kablosunu çıkar → araç 0,5 sn içinde durmalı.
+- [ ] Bağlantı kopma testi: tekerlekler havadayken Enable → Ethernet kablosunu çıkar → araç 1 sn içinde durmalı.
 - [ ] Kamera gecikmesi: kameranın önünde el sallayıp ekranla karşılaştırın. Gecikme fazlaysa `camera_width: 640` ya da `camera_quality: 50` yapın.
