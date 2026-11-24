@@ -157,11 +157,13 @@ async function sensorHealth(conn, o) {
   ].join("\n"), 40000);
   const scan = /SCAN_OK/.test(r.out), core = /CORE_OK/.test(r.out);
   const missing = [!scan && "LiDAR", !core && "motor sürücüsü (VESC)"].filter(Boolean).join(" ve ");
-  const fixes = [];
-  if (!scan) fixes.push("LiDAR veri yok: USB kablosunu çıkarın, 10 sn sonra takın");
-  if (!core) fixes.push("Motor sürücüsü veri yok: 4S'in sarı soketini sonuna kadar itin");
-  return { ok: scan && core, scan, core, missing,
-           fix: fixes.join(". ") + (fixes.length ? ". Sonra tekrar Bağlan'a basın." : "") };
+  // LiDAR yoksa durulur (engel görülemez). Motor sürücüsü yoksa sadece uyarılır: araç zaten
+  // hareket edemez, uygulama ve sensörler motorsuz da denenebilir (24 Kasım).
+  const fix = !scan
+    ? "LiDAR veri yok: USB kablosunu çıkarın, 10 sn sonra takın, sonra tekrar Bağlan'a basın" +
+      (core ? "" : ". Motor sürücüsü de veri göndermiyor: 4S'in sarı soketini sonuna kadar itin")
+    : (!core ? "Motor sürücüsü veri yok, araç hareket edemez (motor bataryası takılı ve dolu mu, 4S soketi sonuna kadar itildi mi?). Uygulama ve sensörler yine denenebilir" : "");
+  return { ok: scan && core, scan, core, missing, fix };
 }
 
 // ---------------------------------------------------------------- tek tıkla hazırla
@@ -206,9 +208,10 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
       step("bringup", "run", "Açık, sensörler kontrol ediliyor…");
       health = await sensorHealth(conn, o);
       if (health.ok) step("bringup", "skip", "Zaten açık, LiDAR ve motor sürücüsü veri gönderiyor");
+      else if (health.scan) step("bringup", "warn", health.fix);   // sadece motor yok: yeniden açmak düzeltmez
       else step("bringup", "run", `Açık ama ${health.missing} veri göndermiyor, yeniden açılıyor…`);
     }
-    if (!health || !health.ok) {
+    if (!health || !health.scan) {
       step("bringup", "run", "Açılıyor (kamera, LiDAR, joystick, motor)…");
       const r = await runScript(conn, envPrefix(o) + [
         "tmux kill-session -t bringup 2>/dev/null",
@@ -231,13 +234,14 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
         health = await sensorHealth(conn, o);
         if (health.ok) break;
       }
-      if (!health.ok) {
+      if (!health.scan) {
         // Bozuk bringup açık kalmasın: bir dahaki "Bağlan" temiz başlasın
         await runScript(conn, "tmux kill-session -t bringup 2>/dev/null; pkill -INT -f '[b]ringup_launch.py' 2>/dev/null; true");
         step("bringup", "fail", health.fix);
         return { ok: false, host, reason: "sensors" };
       }
-      step("bringup", "ok", "LiDAR ve motor sürücüsü veri gönderiyor");
+      if (health.ok) step("bringup", "ok", "LiDAR ve motor sürücüsü veri gönderiyor");
+      else step("bringup", "warn", health.fix);
     }
 
     // AutoTrack düğümleri + köprü
