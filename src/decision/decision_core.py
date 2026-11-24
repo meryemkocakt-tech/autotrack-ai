@@ -61,6 +61,10 @@ CORE_PARAMS = {
     # Motor bu hizin altindaki komutla donmuyor (23 Kasim pist: 0,15 yurumedi, 0,20 yurudu).
     # Karar bundan dusuk hiz veriyorsa arac duruyordur: integral biriktirmez.
     "MOTOR_MIN_SPEED": 0.20,
+    # 24 Kasim (Esma, bag analizi): VESC dusuk devirde hizi olcemiyor. Komut 0,20-0,30 iken
+    # /odom hep 0,864, 0,15'te hep 0. "Gidiyor mu" karari odometriye birakilmaz; odometri
+    # sadece telemetride bilgi olarak kalir. VESC duzelince True yapilabilir.
+    "USE_ODOM": False,
 }
 
 # Driver Station kanalindaki sayilar (src/bridge/ds_bridge_core.py ile ayni)
@@ -152,7 +156,7 @@ class DecisionCore:
             return False
         if self.rb_held is False:
             return False
-        return self._moving(t)
+        return self._moving(t) if self.p["USE_ODOM"] else True
 
     def on_ds(self, t: float, value: int) -> None:
         if value in (DS_NONE, DS_DISABLED, DS_ENABLED, DS_TELEOP):

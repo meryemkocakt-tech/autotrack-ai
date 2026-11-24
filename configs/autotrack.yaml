@@ -110,6 +110,7 @@ decision_core:
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
   MOTOR_MIN_SPEED: 0.20     # verilen hiz bunun altindaysa arac yurumuyor: integral biriktirmez (23 Kasim)
+  USE_ODOM: false           # VESC dusuk hizda yanlis olcuyor (24 Kasim, Esma); integral karari hiz komutu + RB ile
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:
