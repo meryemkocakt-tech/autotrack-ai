@@ -8,6 +8,16 @@ import { baseUrl } from "./settings.js";
 import { sounds } from "./sound.js";
 
 const HEARTBEAT_MS = 100;
+// Masaustu uygulamasinda sinyal ana surecten gider (driver_station/heartbeat.js); burada sadece
+// "arayuz canli" denir. Tarayicidan acilinca eskisi gibi buradan gider.
+const nativeHb = window.ds?.hb || null;
+if (nativeHb) {
+  nativeHb.onRtt((ms) => { store.conn.rtt = ms; });
+  // Kopma olursa sebebi gorunsun: uygulama canliyken sinyal Jetson'a gecikerek ulastiysa sebep Wi-Fi
+  nativeHb.onSlow((ms, fails) => addEvent(ms >= 1000 ? "error" : "warn",
+    `Wi-Fi gecikmesi: sinyal ${(ms / 1000).toFixed(1)} sn Jetson'a ulaşamadı` + (fails ? ` (${fails} deneme başarısız)` : "")
+    + (ms >= 1000 ? ". Araç bu yüzden durdu." : "")));
+}
 const STALE_MS = 1000;         // bu kadar veri gelmezse baglanti yok say
 
 let settings = null;
@@ -21,7 +31,13 @@ export function connect(s) {
   settings = s;
   setStatus("connecting");
   openEvents();
-  hbTimer = setInterval(heartbeat, HEARTBEAT_MS);
+  if (nativeHb) {
+    nativeHb.target(s.host, s.port);
+    nativeHb.alive();
+    hbTimer = setInterval(() => nativeHb.alive(), 200);
+  } else {
+    hbTimer = setInterval(heartbeat, HEARTBEAT_MS);
+  }
   watchTimer = setInterval(checkStale, 250);
 }
 
@@ -29,6 +45,7 @@ export function disconnect() {
   if (es) { es.close(); es = null; }
   clearInterval(hbTimer);
   clearInterval(watchTimer);
+  if (nativeHb) nativeHb.target(null);
   setStatus("disconnected", true);
 }
 
@@ -93,7 +110,7 @@ function setStatus(status, silent = false) {
     addEvent("ok", `Araca bağlandı (${settings.host}:${settings.port})`);
     sounds.connect();
   } else if (prev === "connected" && !silent) {
-    addEvent("error", wasEnabled ? "BAĞLANTI KOPTU: araç kendini Disable eder (0,5 sn içinde)"
+    addEvent("error", wasEnabled ? "BAĞLANTI KOPTU: araç kendini Disable eder (1 sn içinde)"
                                  : "Bağlantı koptu");
     if (wasEnabled) sounds.lost();
     store.conn.since = null;

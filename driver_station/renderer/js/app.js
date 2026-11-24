@@ -147,6 +147,11 @@ function init() {
     },
   });
 
+  // Arayuz coktuyse ve kendini yeniden yuklediyse sebebini goster (main.js logCrash)
+  window.ds?.lastCrash?.().then((c) => {
+    if (c) addEvent("error", `Uygulama kendini yeniden yükledi: ${c.what} (${c.at}). Araç Disable oldu, tekrar Enable'a basın.`);
+  });
+
   $("enableBtn").addEventListener("click", doEnable);
   $("disableBtn").addEventListener("click", doDisable);
   for (const b of document.querySelectorAll(".mode-btn")) {

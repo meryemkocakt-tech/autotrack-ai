@@ -16,32 +16,97 @@ const STATE_TR = {
 export function setOverlay(on) { overlayOn = on; }
 
 export function mountCamera() {
-  const img = $("camImg");
-  img.addEventListener("load", () => { $("camEmpty").hidden = true; img.hidden = false; });
-  img.addEventListener("error", () => {
-    img.hidden = true;
-    $("camEmpty").hidden = false;
-    $("camEmptyText").textContent = "Kamera akışı yok, yeniden deneniyor…";
-    streamOn = false;
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => { if (store.conn.status === "connected") startStream(); }, 1500);
-  });
   new ResizeObserver(() => drawOverlay(store)).observe($("camera"));
 }
 
+// Kamera akisi (MJPEG) elle okunup canvas'a cizilir (25 Kasim). Eskiden <img src=stream.mjpg>
+// idi: Chromium bu uzun akislarda cozdugu kareleri her zaman serbest birakmiyor, uygulama
+// 25 dk - 1 saat sonra siyah ekrana dustu. Simdi her kare createImageBitmap ile cozuluyor,
+// cizilip hemen close() ile birakiliyor; cizim surerken gelen kareler atlaniyor (birikme yok).
+let streamCtrl = null;
+let pending = null;         // cizilmeyi bekleyen en son kare (eskiler atlanir)
+let drawing = false;
+
 function startStream() {
-  const img = $("camImg");
-  img.src = url("/stream.mjpg") + "?t=" + Date.now();   // onbellege takilmasin
+  stopStream(true);
   streamOn = true;
+  const ctrl = new AbortController();
+  streamCtrl = ctrl;
+  readStream(ctrl).finally(() => {
+    if (streamCtrl !== ctrl) return;                   // yerine yenisi acildi
+    // streamOn true kalir: renderCamera beklemeden tekrar acmaya calismasin, 1,5 sn sonra denenir
+    if (store.conn.status === "connected") {
+      showEmpty("Kamera akışı yok, yeniden deneniyor…");
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => { if (store.conn.status === "connected") startStream(); else streamOn = false; }, 1500);
+    } else {
+      streamOn = false;
+    }
+  });
 }
 
-export function stopStream() {
-  const img = $("camImg");
-  img.removeAttribute("src");
-  img.hidden = true;
+async function readStream(ctrl) {
+  let buf = new Uint8Array(0);
+  try {
+    const res = await fetch(url("/stream.mjpg") + "?t=" + Date.now(), { signal: ctrl.signal, cache: "no-store" });
+    const rd = res.body.getReader();
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done || ctrl.signal.aborted) return;
+      const next = new Uint8Array(buf.length + value.length);
+      next.set(buf); next.set(value, buf.length); buf = next;
+      // JPEG: FF D8 ile baslar, FF D9 ile biter (veri icinde FF D9 olamaz)
+      for (;;) {
+        const s = find(buf, 0xd8, 0);
+        if (s < 0) { buf = new Uint8Array(0); break; }
+        const e = find(buf, 0xd9, s + 2);
+        if (e < 0) { if (s > 0) buf = buf.slice(s); break; }
+        pending = buf.slice(s, e + 2);
+        buf = buf.slice(e + 2);
+      }
+      if (buf.length > 4e6) buf = new Uint8Array(0);   // bozuk akis: sifirla
+      if (pending && !drawing) drawFrame();
+    }
+  } catch { /* baglanti koptu ya da durduruldu */ }
+}
+
+function find(b, second, from) {
+  for (let i = from; i < b.length - 1; i++) if (b[i] === 0xff && b[i + 1] === second) return i;
+  return -1;
+}
+
+async function drawFrame() {
+  drawing = true;
+  try {
+    while (pending) {
+      const jpeg = pending; pending = null;
+      if (document.hidden) continue;                   // pencere gorunmuyorsa cozme
+      let bmp;
+      try { bmp = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" })); }
+      catch { continue; }                              // bozuk kare: atla
+      const cv = $("camImg");
+      if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
+      cv.getContext("2d").drawImage(bmp, 0, 0);
+      bmp.close();                                     // bellegi hemen birak
+      if (cv.hidden) { cv.hidden = false; $("camEmpty").hidden = true; }
+    }
+  } finally {
+    drawing = false;
+  }
+}
+
+function showEmpty(text) {
+  $("camImg").hidden = true;
   $("camEmpty").hidden = false;
-  $("camEmptyText").textContent = "Kamera bekleniyor";
+  $("camEmptyText").textContent = text;
+}
+
+export function stopStream(quiet = false) {
+  clearTimeout(retryTimer);
+  if (streamCtrl) { const c = streamCtrl; streamCtrl = null; c.abort(); }
+  pending = null;
   streamOn = false;
+  if (!quiet) showEmpty("Kamera bekleniyor");
 }
 
 export function renderCamera(st) {

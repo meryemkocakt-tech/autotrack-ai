@@ -107,7 +107,7 @@ decision_core:
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
   HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
-  DS_TIMEOUT: 0.5         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur)
+  DS_TIMEOUT: 1.0         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur). 25 Kasim: 0,5 -> 1,0
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
   MOTOR_MIN_SPEED: 0.20     # verilen hiz bunun altindaysa arac yurumuyor: integral biriktirmez (23 Kasim)
@@ -150,9 +150,9 @@ detector:
 # ---------------------------------------------------------------------------
 driver_station:
   port: 5805                # FRC'deki gibi; laptop uygulamasinda da ayni port
-  heartbeat_timeout: 0.5    # uygulamadan bu kadar sn ses gelmezse "baglanti koptu" -> Disable
-  camera_fps: 15            # laptopa gonderilen kamera hizi (en fazla)
-  camera_quality: 60        # JPEG kalitesi (0-100); dusuk = daha az gecikme
-  camera_width: 896         # gonderilen goruntu genisligi (kucultmek gecikmeyi azaltir)
+  heartbeat_timeout: 1.0    # uygulamadan bu kadar sn ses gelmezse "baglanti koptu" -> Disable (25 Kasim: 0,5 hotspot'ta surus sirasinda kopuyordu)
+  camera_fps: 10            # laptopa gonderilen kamera hizi (en fazla). 25 Kasim: 15 -> 10, hotspot'u dolduruyordu
+  camera_quality: 55        # JPEG kalitesi (0-100); dusuk = daha az gecikme
+  camera_width: 640         # gonderilen goruntu genisligi. 25 Kasim: 896 -> 640 (yuk ~3 kat azaldi)
   battery_topic: /sensors/core   # VESC durum mesaji (3S surus akusu); aracta dogrulanacak
   battery_cells: 3

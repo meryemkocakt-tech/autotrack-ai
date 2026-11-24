@@ -5,6 +5,14 @@ contextBridge.exposeInMainWorld("ds", {
   platform: process.platform,
   isElectron: true,
   versions: { electron: process.versions.electron, chrome: process.versions.chrome },
+  // "Buradayim" sinyali ana surecten gider (heartbeat.js); arayuz sadece hedefi ve canli oldugunu soyler
+  hb: {
+    target: (host, port) => ipcRenderer.send("hb:target", host ? { host, port } : null),
+    alive: () => ipcRenderer.send("hb:alive"),
+    onSlow: (fn) => { const h = (_e, ms, fails) => fn(ms, fails); ipcRenderer.on("hb:slow", h); return () => ipcRenderer.off("hb:slow", h); },
+    onRtt: (fn) => { const h = (_e, ms) => fn(ms); ipcRenderer.on("hb:rtt", h); return () => ipcRenderer.off("hb:rtt", h); },
+  },
+  lastCrash: () => ipcRenderer.invoke("app:lastCrash"),
   jetson: {
     hasPassword: () => ipcRenderer.invoke("jetson:hasPassword"),
     forget: () => ipcRenderer.invoke("jetson:forget"),
