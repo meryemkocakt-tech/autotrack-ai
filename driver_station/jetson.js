@@ -152,8 +152,11 @@ async function topics(conn, o) {
 async function sensorHealth(conn, o) {
   const r = await runScript(conn, envPrefix(o) + [
     "ros2 daemon stop >/dev/null 2>&1; ros2 daemon start >/dev/null 2>&1; sleep 5",
-    "timeout 5 ros2 topic hz /scan 2>/dev/null | grep -q 'average rate' && echo SCAN_OK",
-    "timeout 5 ros2 topic hz /sensors/core 2>/dev/null | grep -q 'average rate' && echo CORE_OK",
+    // PYTHONUNBUFFERED: ros2 çıktısı boruya (|) gidince Python onu tamponda tutuyor; timeout süreci
+    // öldürünce "average rate" satırı hiç yazılmıyordu ve sensörler çalışırken "veri yok" deniyordu (24 Kasım).
+    "export PYTHONUNBUFFERED=1",
+    "timeout 8 ros2 topic hz /scan 2>/dev/null | grep -q 'average rate' && echo SCAN_OK",
+    "timeout 8 ros2 topic hz /sensors/core 2>/dev/null | grep -q 'average rate' && echo CORE_OK",
     "true",
   ].join("\n"), 40000);
   const scan = /SCAN_OK/.test(r.out), core = /CORE_OK/.test(r.out);
