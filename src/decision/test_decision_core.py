@@ -246,7 +246,7 @@ class TestIntegralBirikmesi(unittest.TestCase):
 
     def test_odom_01_arac_durmussa_biriktirmez(self):
         pid = FakePID()
-        core = started_core(pid)
+        core = started_core(pid, USE_ODOM=True)
         all_sensors(core, 0.05, lateral=0.08)
         core.on_odom(0.05, 0.0)
         core.step(0.05)
@@ -274,7 +274,7 @@ class TestIntegralBirikmesi(unittest.TestCase):
     @unittest.skipIf(PIDController is None, "pid_controller yok")
     def test_odom_04_gercek_pid_ile_direksiyon_kaymaz(self):
         pid = PIDController()
-        core = started_core(pid)
+        core = started_core(pid, USE_ODOM=True)
         first = None
         for i in range(1, 400):                      # 20 sn, arac duruyor, sabit -8 cm
             t = i * 0.05
@@ -325,6 +325,16 @@ class TestIntegralBirikmesi(unittest.TestCase):
         pid = FakePID()
         core = started_core(pid)
         all_sensors(core, 0.05, lateral=0.08)
+        core.step(0.05)
+        self.assertTrue(pid.last_integrate)
+
+    def test_odom_09_varsayilan_odometriye_bakmaz(self):
+        # 24 Kasim (Esma): VESC 0,15'te hep 0 diyor ama arac suruyor. Odometri integrali engellemesin.
+        pid = FakePID()
+        core = started_core(pid)
+        core.on_joy(0.05, lb_pressed=False, start_pressed=False, rb_pressed=True)
+        all_sensors(core, 0.05, lateral=0.08)
+        core.on_odom(0.05, 0.0)
         core.step(0.05)
         self.assertTrue(pid.last_integrate)
 
