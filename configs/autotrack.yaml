@@ -19,6 +19,7 @@ topics:
   intersection: /autotrack/intersection
   state: /autotrack/state
   reasons: /autotrack/reasons
+  det_notes: /autotrack/det_notes   # karar motoru -> Driver Station: her tespite ne yapildi (JSON)
   drive_raw: /drive_raw
   drive: /drive
   ds_control: /autotrack/ds_control   # Driver Station -> karar dugumu (0-3, decision_core.py)

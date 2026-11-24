@@ -228,5 +228,49 @@ class TestSerit(unittest.TestCase):
         self.assertEqual(step(fsm, 2.7, line_count=1).state, DRIVE)
 
 
+
+class TestKararAciklamasi(unittest.TestCase):
+    """Driver Station'da 'levha goruldu ama neden durmadi' (24 Kasim)."""
+
+    def note(self, fsm, t, d, **kw):
+        step(fsm, t, line_count=2, obstacle_m=3.0, obstacle_valid=True, detections=[d], **kw)
+        self.assertEqual(len(fsm.det_notes), 1)
+        return fsm.det_notes[0]
+
+    def test_aciklama_01_uzak_levha(self):
+        n = self.note(started_fsm(), 0.1, det("sign_stop", 49))
+        self.assertEqual(n["status"], "far")
+        self.assertIn("49/85", n["text"])
+
+    def test_aciklama_02_yakin_levha_tepki(self):
+        fsm = started_fsm()
+        n = self.note(fsm, 0.1, det("sign_stop", 92))
+        self.assertEqual(n["status"], "react")
+        self.assertIn("DUR", n["text"])
+
+    def test_aciklama_03_beklemeden_sonra_yok_sayilir(self):
+        fsm = started_fsm()
+        self.note(fsm, 0.1, det("sign_stop", 92))
+        n = self.note(fsm, 4.0, det("sign_stop", 92))       # 3 sn bekleme bitti
+        self.assertEqual(n["status"], "ignored")
+
+    def test_aciklama_04_guven_dusuk(self):
+        n = self.note(started_fsm(), 0.1, det("sign_stop", 120, score=0.5))
+        self.assertEqual(n["status"], "low")
+
+    def test_aciklama_05_bilinmeyen_sinif(self):
+        n = self.note(started_fsm(), 0.1, det("sign_unicorn", 120))
+        self.assertEqual(n["status"], "unknown")
+
+    def test_aciklama_06_yaya_ortada_degil(self):
+        n = self.note(started_fsm(), 0.1, det("pedestrian", 200, cx=50))
+        self.assertIn("ortada degil", n["text"])
+
+    def test_aciklama_07_tespit_yoksa_bos(self):
+        fsm = started_fsm()
+        step(fsm, 0.1, line_count=2, obstacle_m=3.0, obstacle_valid=True, detections=[])
+        self.assertEqual(fsm.det_notes, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

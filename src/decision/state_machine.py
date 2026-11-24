@@ -180,6 +180,8 @@ class DecisionFSM:
         self.park_until = None           # FR-21: park girisinin bitis ani
         self.parked = False
         self.road_work_until = -1.0
+        # Her tespit icin "neden tepki verdim / vermedim" (Driver Station'da gosterilir, 24 Kasim)
+        self.det_notes: List[dict] = []
 
     # ---- yardimci kontroller ------------------------------------------------
     def _confident(self, dets: List[Detection]) -> List[Detection]:
@@ -271,7 +273,68 @@ class DecisionFSM:
 
         if self.light_stop and t - self.light_last_seen > p["LIGHT_TIMEOUT"]:
             self.light_stop = False
+        self.det_notes = [self._explain(d, t) for d in inp.detections]
         return pedestrian
+
+    # Hangi sinif hangi "yakin" esigine bakiyor (None = esik yok)
+    _CLOSE_KEY = {
+        SIGN_STOP: "CLOSE_H_STOP_SIGN", LIGHT_RED: "CLOSE_H_LIGHT", LIGHT_YELLOW: "CLOSE_H_LIGHT",
+        LIGHT_GREEN: None, SIGN_CROSSING: "CLOSE_H_CROSSING_SIGN", SIGN_SPEED: "CLOSE_H_SPEED_SIGN",
+        SIGN_TURN_LEFT: "CLOSE_H_TURN_SIGN", SIGN_TURN_RIGHT: "CLOSE_H_TURN_SIGN",
+        SIGN_PARKING: "CLOSE_H_PARK_SIGN", SIGN_ROAD_WORK: "CLOSE_H_ROAD_WORK_SIGN",
+        PEDESTRIAN: "CLOSE_H_PEDESTRIAN",
+    }
+
+    def _explain(self, d: Detection, t: float) -> dict:
+        """Bir tespite karar motorunun ne yaptigini acik dille yazar.
+        status: react (tepki verdi) | far (uzak) | low (guven dusuk) | ignored (bilerek yok sayildi)
+                | unknown (karar motoru bu sinifi kullanmiyor)"""
+        p = self.p
+        key = self._CLOSE_KEY.get(d.cls, "-")
+        need = p[key] if key not in (None, "-") else None
+        n = {"cls": d.cls, "score": round(d.score, 2), "h": round(d.h), "cx": round(d.cx),
+             "need_h": need}
+
+        def out(status, text):
+            n.update(status=status, text=text)
+            return n
+
+        if key == "-":
+            return out("unknown", "karar motoru bu sinifi kullanmiyor")
+        if d.score < p["MIN_SCORE"]:
+            return out("low", "guven dusuk (%%%d < %%%d), yok sayildi"
+                       % (round(d.score * 100), round(p["MIN_SCORE"] * 100)))
+        if d.cls == PEDESTRIAN:
+            if self._in_center(d) and d.h >= need:
+                return out("react", "yaya onde ve yakin: DUR")
+            why = "ortada degil" if not self._in_center(d) else "uzak %d/%d px" % (d.h, need)
+            return out("react", "yaya: yavasla (durmak icin %s)" % why)
+        if need is not None and d.h < need:
+            return out("far", "uzak (%d/%d px), henuz tepki yok" % (d.h, need))
+        if d.cls == SIGN_STOP:
+            if t < self.stop_sign_until:
+                return out("react", "DUR levhasi: %.1f sn bekleniyor" % (self.stop_sign_until - t))
+            return out("ignored", "az once durdu, %.0f sn daha yok sayiliyor"
+                       % max(0.0, self.stop_sign_ignore_until - t))
+        if d.cls in (LIGHT_RED, LIGHT_YELLOW):
+            return out("react", "kirmizi/sari isik: DUR")
+        if d.cls == LIGHT_GREEN:
+            return out("react", "yesil isik: devam")
+        if d.cls == SIGN_CROSSING:
+            return out("react", "yaya gecidi: yavasla")
+        if d.cls == SIGN_SPEED:
+            return out("react", "hiz siniri: yavasla")
+        if d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT):
+            if self.turn_until > t:
+                return out("ignored", "donus suruyor, yeni levha alinmaz")
+            return out("react", "donus hatirlandi, kavsakta donulecek")
+        if d.cls == SIGN_PARKING:
+            if self.parked:
+                return out("ignored", "zaten park edildi")
+            return out("react", "park yerine giriliyor")
+        if d.cls == SIGN_ROAD_WORK:
+            return out("react", "yol calismasi: yavasla")
+        return out("react", "tepki verildi")
 
     # ---- ana karar ----------------------------------------------------------
     def update(self, inp: Inputs) -> Decision:

@@ -20,6 +20,7 @@ Yayinladigi kanallar:
   /drive_raw              ackermann_msgs/AckermannDriveStamped  -> Esma'nin hiz sinirlayicisi
   /autotrack/state        std_msgs/String   (DRIVE, SLOW_DOWN, ...)
   /autotrack/reasons      std_msgs/String   (kararin sebepleri, "; " ile ayrilmis)
+  /autotrack/det_notes    std_msgs/String   (her tespite ne yapildi, JSON liste)
 
 GECICI yazan iki mesaj turu Sevval'le kesinlesince sadece _lane_cb ve
 _obstacle_cb degisecek; geri kalan kod ayni kalir.
@@ -38,6 +39,7 @@ PID sayilarini arac calisirken degistirmek (Esma, test surusleri icin):
   bulunca yaml'a yazin; ros2 param set ile verilen deger yeniden baslatinca kaybolur.
 """
 
+import json
 import math
 import os
 import sys
@@ -107,6 +109,8 @@ class DecisionNode(Node):
         self.drive_pub = self.create_publisher(AckermannDriveStamped, topics["drive_raw"], 10)
         self.state_pub = self.create_publisher(String, topics["state"], 10)
         self.reason_pub = self.create_publisher(String, topics["reasons"], 10)
+        # Her tespite karar motorunun ne yaptigi (JSON), Driver Station gosterir (24 Kasim)
+        self.notes_pub = self.create_publisher(String, topics.get("det_notes", "/autotrack/det_notes"), 10)
         rate = RATE_HZ
 
         self.last_state = None
@@ -178,6 +182,7 @@ class DecisionNode(Node):
 
         self.state_pub.publish(String(data=cmd.state))
         self.reason_pub.publish(String(data="; ".join(cmd.reasons)))
+        self.notes_pub.publish(String(data=json.dumps(self.core.fsm.det_notes)))
         if cmd.state != self.last_state:
             self.get_logger().info("%s | %s" % (cmd.state, ", ".join(cmd.reasons)))
             self.last_state = cmd.state
