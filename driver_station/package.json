@@ -1,7 +1,7 @@
 {
   "name": "autotrack-driver-station",
   "productName": "AutoTrack Driver Station",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "AutoTrack AI araci icin FRC tarzi Driver Station (Mac + Windows)",
   "main": "main.js",
   "author": "AutoTrack AI (IKU)",
@@ -24,6 +24,7 @@
       "main.js",
       "preload.js",
       "jetson.js",
+      "heartbeat.js",
       "renderer/**/*"
     ],
     "mac": {
@@ -50,8 +51,12 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    }
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AutoTrack Driver Station"
+    },
+    "artifactName": "AutoTrack-Driver-Station-${version}-${os}-${arch}.${ext}"
   },
   "dependencies": {
     "ssh2": "^1.16.0"
