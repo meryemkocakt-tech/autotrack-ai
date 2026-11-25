@@ -84,6 +84,7 @@ class DecisionNode(Node):
             pid=PIDController(**cfg["pid"]),
             fsm=DecisionFSM(cfg["decision"]),
             params=cfg["decision_core"],
+            lane_offset=cfg["lane_offset"],
         )
 
         # PID sayilari ROS parametresi: arac durmadan ros2 param set ile ayarlanir

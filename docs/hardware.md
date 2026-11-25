@@ -3,7 +3,7 @@
 Platform: OpenZeka MARC autonomous vehicle kit (F1TENTH-based software stack).
 Maintainer: Meryem Esma Eröz (WP1 – Hardware & Vehicle Control)
 Last verified: 14 October 2026 (first successful joystick drive, M1)
-Last updated: 19 November 2026 (autonomous buttons resolved: hold RB; Wi-Fi hotspot connection; ZED frame rate; charger fault; restart pitfalls)
+Last updated: 25 November 2026 (overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
 
 ---
 
@@ -13,13 +13,28 @@ Last updated: 19 November 2026 (autonomous buttons resolved: hold RB; Wi-Fi hots
 |---|---|---|
 | Compute | NVIDIA Jetson AGX Orin | L4T R35.1.0 = JetPack 5.0.2 (CUDA 11.4, TensorRT 8.4) |
 | OS / Middleware | Ubuntu 20.04.5 LTS, ROS 2 Foxy | |
-| Chassis | Traxxas RC short-course | Wheelbase ≈ 0.25 m |
+| Chassis | Traxxas RC short-course | Wheelbase **0.35 m** (measured 23 Nov; earlier estimate 0.25 m was wrong) |
 | Motor controller | VESC 6 MK6 (`60_MK6`), firmware 6.0 | USB ID `0483:5740`, also drives steering servo |
 | Stereo camera | Stereolabs ZED 2, S/N 28906639 | Camera FW 1523, sensors FW 776, ZED SDK 3.8.2 |
 | LiDAR | Slamtec RPLidar S1, S/N E948EDF8C3E49BD5A2E199F3789F441F | FW 1.29, HW rev 18, CP2102 USB-UART, DenseBoost 9 kHz, 10 Hz, 40 m |
 | IMU | SparkFun 9DoF (`SFE_9DOF-D21`) | Detected but **not launched** by bringup (ZED 2 has its own IMU) |
 | Joystick | Logitech F710 (wireless, USB receiver) | Must be in **D mode** (see §5) |
 | Power box | OpenZeka, LCD battery % display | Side labels: 16V / RESET / 12V; RESET = power-on push button |
+
+### Vehicle dimensions (measured 23 Nov 2026)
+
+| Dimension | Value |
+|---|---|
+| Length (bumper to rear) | 56 cm |
+| Width (outside of wheels) | 29 cm |
+| Wheelbase (axle to axle) | 35 cm |
+| Front overhang (front axle to bumper) | 10 cm |
+| LiDAR to front bumper | ≈ 18 cm (calculated: TF base_link→laser 27 cm, base_link = rear axle, 35 + 10 = 45 cm; **not yet measured**) |
+| Ground clearance (lowest point) | 4 cm |
+| LiDAR scan plane above floor | **18 cm** |
+| ZED lens centre above floor | **28 cm** |
+
+Consequence: the LiDAR only sees objects that reach above 18 cm. **Every obstacle prop (boxes, cones, road-works marker) must be at least 25 cm tall** (margin for pitch while driving), matte, not shiny or transparent.
 
 Jetson ports: DC power, Ethernet, 2× USB-A, DisplayPort, micro-USB, USB-C. **No HDMI.**
 
@@ -35,6 +50,8 @@ The vehicle has **two independent battery lines**:
 | Drive | 3S 11.1 V LiPo (replacement, Nov 2026) | XT90 (under chassis) | VESC → motor + steering servo |
 
 > The original DXF 3S 5200 mAh swelled in November 2026 and was retired. A swollen LiPo must never be charged or used again.
+
+> Which is which: the **4S feeds the Jetson and sensors**, the **3S feeds the VESC (motor and steering)**. The Jetson can be switched on with only the 4S (e.g. for git work); the car can only move when the 3S is connected **and its plug is pushed fully home**. On 23 Nov a 3S plug that looked connected but was not fully seated left the VESC without power: `/dev/sensors/vesc` existed but `/sensors/core` published nothing.
 
 > Note: The SRS states "16.8 V 3400 mAh battery" – this is incorrect and should be updated to the table above.
 
@@ -115,6 +132,8 @@ Copy files to the laptop from a **Windows** shell, not from the Jetson: `C:\Wind
 xrdp is installed: Windows Remote Desktop (`mstsc`) to the same IP gives a full desktop.
 `ros2 node list` may show stale results; run `ros2 daemon stop && ros2 daemon start` to refresh.
 
+Another phone's hotspot can be used if its name and password are set to the team hotspot's, or after adding it once on the Jetson while connected (`sudo nmcli connection add type wifi con-name yedek ssid "<SSID>" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "<PASS>"`). The IP will differ (Android hotspots usually give `192.168.x.x`): read it from the phone's connected-devices list. Never write the password into the repo.
+
 ---
 
 ## 4. Software Stack
@@ -178,7 +197,7 @@ F710 D-mode button numbers (verified on `/joy`, 19 Nov): X=0, A=1, B=2, Y=3, LB=
 
 **Rule (19 Nov 2026): press Start once, then hold RB for the whole autonomous drive. Release RB = stop. LB = manual takeover.**
 
-Why: `joy_teleop.yaml` has a `default` block without a deadman (scale 0). While no deadman button is held it publishes `/teleop` with speed 0 at 20 Hz (`autorepeat_rate`), and `/teleop` has mux priority 100 over our `/drive` (10). The `autonomous_control` block (deadman RB) publishes to `/dev/null`, so holding RB only silences the `default` stream and lets `/drive` through. Measured: `/teleop` ≈ 19.6 Hz while no button is held. Earlier "Start must be held" observations were the same effect (Start is not a deadman; the hold only mattered by accident).
+Why: `joy_teleop.yaml` has a `default` block without a deadman (scale 0). While no deadman button is held it publishes `/teleop` with speed 0 at 20 Hz (`autorepeat_rate`), and `/teleop` has mux priority 100 over our `/drive` (10). The `autonomous_control` block (deadman RB) publishes to `/dev/null`, so holding RB only silences the `default` stream and lets `/drive` through. Measured: `/teleop` ≈ 19.6 Hz while no button is held.
 
 Note: while RB is released the car stands still but `decision_node` may still be in DRIVE and keep computing steering (see the PID integral note in §8).
 
@@ -194,8 +213,10 @@ The joystick always has priority: pressing LB during autonomous driving takes ov
 
 | | Commanded max | Real max (servo clipping) | Min turning radius |
 |---|---|---|---|
-| Left | 0.34 rad | ≈ 0.31 rad | ≈ 0.77 m |
-| Right | 0.34 rad | ≈ 0.26 rad | ≈ 0.93 m |
+| Left | 0.34 rad | ≈ 0.31 rad | ≈ 1.1 m |
+| Right | 0.34 rad | ≈ 0.26 rad | ≈ 1.3 m |
+
+Radius = wheelbase / tan(angle) with the measured 0.35 m wheelbase (the earlier 0.77 / 0.93 m used 0.25 m). On 23 Nov both curves of the rebuilt track were driven manually at full lock without leaving the lane, so the track geometry is drivable.
 
 The VESC log line `servo command value (0.94) above maximum limit (0.85), clipping` is this clipping (full left command); it is harmless.
 
@@ -209,6 +230,31 @@ Sign convention: steering **positive = left**. Right turns are weaker, so curves
 | Lane width, inner edge to inner edge | **≈ 62 cm everywhere, including curves** (measured 12 Nov; the plan said 60 cm) |
 | Lane width, tape centre to tape centre | **67.5 cm** (`LANE_M = 0.675`, measured with a tape measure on 12 Nov; calibrated camera: 67.7 cm) |
 | Curve radius (lane centre) | ≥ 1.0 m, 1.2–1.5 m preferred |
+
+Rebuilt 23 Nov 2026 (U-shaped track: right straight → two right curves → left straight). Curves moved ≥ 40 cm away from walls and panels, old tape and chalk removed. Measured tape centre to tape centre:
+
+| Place | Width |
+|---|---|
+| Straight | 65 cm |
+| Curve 2 | 64.5 cm |
+| Overtaking section, normal lane | 65.5 cm |
+| Overtaking section, side lane (right) | 62.5 cm |
+
+The track average is now ≈ 65 cm, not 67.5 cm. Since 25 Nov the lane tracker (`serit_kusbakisi.py`) uses `lane.serit_cm: 65` from the yaml, the obstacle code uses `obstacle.serit_en_m: 0.64`, and the lane shift for overtaking uses `lane_offset.width: 0.64` (centre of normal lane to centre of side lane).
+
+### Overtaking geometry (25 Nov 2026, closed-loop simulation `src/decision/test_sollama_kapali_dongu.py`)
+
+| Item | Value |
+|---|---|
+| Overtake starts when the box is | 1.6 m from the LiDAR (`decision.AVOID_START_M`) |
+| Car is in the side lane | from ≈ 0.9 m **before** the box to ≈ 1.6 m **after** the box |
+| Side lane must start | ≥ 1.2 m before the box; side lane length ≥ 3.5 m (5 m preferred) |
+| Clearance to the box (sim) | ≈ 22 cm |
+| Side lane | on the car's **right** (`decision.AVOID_SIDE: sag`, `obstacle.yan_taraf: sag`) |
+
+The LiDAR is 18 cm above the floor: it does **not** see the flat damaged-road slats, only the box. The overtake is triggered by the box.
+
+Task zones: overtaking / road works / damaged road = 3 m two-lane section on the right straight (side lane on the car's right, damaged-road slats in the normal lane, car passes on the right); crosswalk zebra at the far end of the left straight. The zebra must stay **between** the lane lines and the lane lines must run through it (on 23 Nov stripes overlapping the left line made the car lose the lane).
 
 ### ZED frame rate
 
@@ -234,6 +280,30 @@ Camera calibrated on 12 Nov (±2 cm, ≈ 50 ms per frame). `/lane_error`: positi
 7. Confirm in the log: `Connected to VESC with firmware version 6.0`, `Opened joystick: Logitech Logitech Cordless RumblePad 2`, `SLLidar health status : OK`.
 8. Wiggle both sticks once (initial values can read -32767 until moved), then hold **LB** and drive.
 9. Stop: release LB → `Ctrl+C`.
+
+### Startup checklist (23 Nov, proven)
+
+**Normally use Driver Station → "Araca Bağlan"**: since 24 Nov it runs this same order automatically (bringup, 30 s wait, daemon refresh, `/scan` and `/sensors/core` checks; stops and asks to re-plug the LiDAR USB if `/scan` is missing, warns and continues if the VESC is missing). Use the manual steps below only if that fails.
+
+Most of 23 Nov was lost to startup problems, not to our code. This order worked every time:
+
+1. Plug in the **4S** (Jetson) and the **3S** (motor; push the plug fully home). Switch the Jetson on, wait 2 min.
+2. `C:\Windows\System32\OpenSSH\ssh.exe nvidia@172.20.10.9`
+3. Bringup **once**: `tmux new -s bringup` → three `source` lines → `ros2 launch f1tenth_stack bringup_launch.py` → wait 30 s → `Ctrl+B`, `D`.
+4. Check (new shell, after the three `source` lines):
+   ```bash
+   ros2 daemon stop; ros2 daemon start; sleep 5
+   timeout 5 ros2 topic hz /scan          # ≈ 10 Hz
+   timeout 5 ros2 topic hz /sensors/core  # ≈ 50 Hz
+   ```
+   - No `/scan`: LiDAR stuck (`SL_RESULT_OPERATION_TIMEOUT` in the bringup log). Unplug **only the LiDAR USB cable** 10 s, re-plug, `tmux kill-session -t bringup`, back to step 3. A Jetson reboot does **not** fix this because the USB port stays powered.
+   - No `/sensors/core`: 3S plug not seated or VESC started after bringup. Fix the plug, `tmux kill-session -t bringup`, back to step 3.
+5. `cd ~/autotrack-ai && ./scripts/start_autotrack.sh`, **wait 20 s**. Kd 0.1 is the YAML default since PR #40, so no `param set` is needed. If a `ros2 param` command says `Node not found` → `ros2 daemon stop; ros2 daemon start; sleep 5`, retry.
+6. `./scripts/record.sh` (answer `e`), Start once, hold RB.
+
+**Do not restart AutoTrack** (`stop_autotrack.sh` + `start_autotrack.sh`) during a session: on 23 Nov the restarted nodes were running (`pgrep`) but invisible to ROS (`ros2 node list`, `Node not found`, `engel bilgisi gelmiyor`), and the daemon reset did not help. If something breaks, `sudo reboot` and start again from step 2. Restarting **bringup** alone (before AutoTrack is started) is fine.
+
+Code state on 23 Nov: Jetson on `main` (`d92d066`) with two uncommitted local changes: `scripts/record.sh` and `serit_algilama.py` jump filter back to `SICRAMA_M = 0.08`, `MAX_RED = 3` (the 0.05 / 5 values froze `/lane_error` in curves). **Do not run git commands on the Jetson** until these are committed (branch `calisan-23kasim`) or merged.
 
 ### Autonomous run (19 Nov procedure)
 
@@ -288,6 +358,13 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 | Car does not drive, reasons `basla komutu bekleniyor` | Start not pressed after a restart, or RB not held | Press Start once, hold RB |
 | Reasons `engel bilgisi gelmiyor`, `obstacle_node` missing, some nodes listed twice | AutoTrack restarted before the previous one had stopped | `./scripts/stop_autotrack.sh`, then `pkill -f` each remaining node (`decision_node`, `lane_node`, `obstacle_node`, `telemetry_node`, `detector_node`, `speed_limiter`, `ds_bridge`), check `ros2 node list`, start once |
 | `/lane_error` "does not appear to be published", `lane_node` gone | Camera rate raised to 30 Hz | Back to 15 Hz (see §5 ZED frame rate) |
+| `SL_RESULT_OPERATION_TIMEOUT` again after bringup restarts (23 Nov) | LiDAR stuck from the previous session; reboot keeps USB powered | Unplug only the LiDAR USB 10 s, re-plug, restart bringup |
+| `/dev/sensors/vesc` exists but `/sensors/core` silent | 3S plug not fully seated, or VESC powered after bringup started | Push the plug home, restart bringup |
+| `ros2 topic hz` says "not published" although the node runs | Stale ROS daemon after bringup restarts | `ros2 daemon stop; ros2 daemon start; sleep 5` |
+| After `stop_autotrack.sh` + `start_autotrack.sh`: nodes in `pgrep` but not in `ros2 node list`, `Node not found`, `engel bilgisi gelmiyor` | ROS discovery broken after the restart | `sudo reboot`, full startup checklist; do not restart AutoTrack mid-session |
+| `ros2 param set` → `Wait for service timed out` right after start | Node not ready yet | Wait 10–20 s and retry |
+| `bash: ... command not found` lines | Previous output pasted into the terminal | Paste only commands |
+| `sudo` in PowerShell says "Sudo is disabled" | Command typed in Windows, not on the Jetson | Run it in the `nvidia@ubuntu` window; do not enable Windows sudo |
 | `git merge` on the Jetson does nothing / "Please tell me who you are" | No git identity on the Jetson | `git -c user.name="jetson" -c user.email="jetson@autotrack.local" merge --no-edit <branch>`; always check `git log --oneline -1` afterwards |
 | Charger `SHORT ERR` | Lead, plug or charger | See §2 Charging |
 
@@ -306,4 +383,10 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 - [ ] Replace or repair the G.T.Power charger (19 Nov `SHORT ERR`).
 - [ ] Wi-Fi connection on the Jetson (`sudo nmcli device wifi connect "<SSID>" password "<PASS>"`) for cable-free operation.
 - [ ] Review `autonomous.sh`, `collect_data.sh`, `model_trainer.ipynb`.
+- [ ] AutoTrack restart breaks ROS discovery (23 Nov, see §7) → `stop_autotrack.sh` should stop nodes cleanly (SIGINT, wait) – scripts owner.
+- [ ] `SLOW_DOWN` speed 0.15 m/s is at the motor's stall limit (23 Nov: car stuck at 0.86 m from a box in one test, crept to 0.18 m in another); `STOP` only at 0.18 m from the LiDAR ≈ a few cm from the bumper → suggested ≥ 0.20 m/s and ≥ 0.40 m (decision owner).
+- [ ] Curve 2: with one line visible the lane code picks the wrong side (lateral −0.16, steering +0.23 left); 1/3 passes on 23 Nov, curve 1 3/3 (perception owner).
+- [ ] `/odom` is not a speed measurement at our speeds (24 Nov, from bag `2026-11-23_1849_test`, 61 k messages, 40 Hz, one publisher): it reads 0 at 0.15 m/s (car was moving) and a constant ≈ 0.864 m/s (≈ 3990 erpm) for every command from 0.20 to 0.30 m/s. The VESC cannot estimate low erpm (690–1380) sensorless; changing `speed_to_erpm_gain` would not fix it. Use it only as "motor turning yes/no"; candidate replacement: speed from ZED odometry (`/zed2/zed_node/odom`), to be checked on the car.
+- [ ] Driver Station connects but drops every second over the hotspot (`ds_bridge` log clean).
+- [x] Kd default 0.1 in the YAML (PR #40, 24 Nov).
 - [ ] Update battery info in the SRS.

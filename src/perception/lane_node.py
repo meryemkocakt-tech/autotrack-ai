@@ -24,11 +24,34 @@ Sevval'in yapacagi tek sey asagidaki kutuyu doldurmak. Geri kalanina dokunmana g
 # -----------------------------------------------------------------------------
 
 from serit_algilama import seridi_bul
+import serit_kusbakisi
+
+# Hangi serit bulucu kullanilacak (configs/autotrack.yaml -> lane.yontem):
+#   "kusbakisi" (varsayilan): sol ve sag cizgiyi ayri ayri takip eder; zebra, yan serit,
+#                zemin lekesi ve tek cizgi (2. viraj) durumlarinda dogru tarafi korur.
+#   "eski"     : serit_algilama.seridi_bul (23 Kasim'daki bulucu), yedek olarak duruyor.
+_YONTEM = {"ad": "kusbakisi"}
+
+
+def serit_ayarla(lane_cfg):
+    """yaml'daki lane: bolumunu uygular. Taninmayan anahtarlar hata verir (yazim hatasi yakalanir)."""
+    lane_cfg = dict(lane_cfg or {})
+    ad = str(lane_cfg.pop("yontem", "kusbakisi"))
+    if ad not in ("kusbakisi", "eski"):
+        raise ValueError("lane.yontem 'kusbakisi' ya da 'eski' olmali, gelen: %r" % ad)
+    _YONTEM["ad"] = ad
+    if lane_cfg:
+        serit_kusbakisi.ayarla(**lane_cfg)
+    serit_kusbakisi.sifirla()
+    return ad
 
 
 def seridi_hesapla(goruntu):
     """goruntu: OpenCV'nin kullandigi BGR resim (numpy dizisi), ZED'den 896x512."""
-    sapma, aci, cizgi = seridi_bul(goruntu)
+    if _YONTEM["ad"] == "kusbakisi":
+        sapma, aci, cizgi = serit_kusbakisi.olc(goruntu)
+    else:
+        sapma, aci, cizgi = seridi_bul(goruntu)
     # seridi_bul: (+) arac merkezin SAGINDA. Sozlesme: (+) serit ortasi aracin SAGINDA.
     # Isaret SADECE burada cevrilir (Esma onayi); PID'e dokunulmaz.
     return (-sapma, aci, cizgi)
@@ -58,6 +81,8 @@ class LaneNode(Node):
         super().__init__("lane_node")
         cfg = load_config()
         self.cfg = cfg["lane"]             # Sevval'in kendi ayarlari (configs/autotrack.yaml)
+        yontem = serit_ayarla(self.cfg)
+        self.get_logger().info("Serit yontemi: %s" % yontem)
         # Sensor QoS (BEST_EFFORT): ~1,8 MB'lik kamera karesi RELIABLE dinlenince
         # Foxy'de akis takiliyordu (12 Kasim canli test). Kayipli mod hep en yeni kareyi alir.
         self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb,

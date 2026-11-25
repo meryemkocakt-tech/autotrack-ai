@@ -24,7 +24,8 @@ MIN_MESAFE_M    = 0.20     # Bundan yakin noktalar aracin kendi govdesi sayilir 
 X_MIN_M         = 0.15     # On koridor LiDAR'dan bu kadar ileride baslar (aracta LiDAR-tampon mesafesine gore ayarlanacak)
 MAX_BAKIS_M     = 3.0      # Onde bu kadar ileriye kadar bakilir
 ARAC_YARI_EN_M  = 0.20     # Aracin yari genisligi + pay (on koridor genisligi = 2 * bu)
-SERIT_EN_M      = 0.675    # Serit genisligi (serit_algilama.py LANE_M ile ayni, 12 Kasim olcumu)
+SERIT_EN_M      = 0.64     # Yan seridin genisligi (23 Kasim olcumu: yan serit 62,5, normal 65,5 cm)
+YAN_TARAF       = "sag"    # Sollama/yan serit hangi tarafta. Pistte yan serit SAGDA (23 Kasim).
 YAN_ARKA_M      = -0.30    # Yan serit kontrolu: aracin bu kadar arkasindan...
 YAN_ON_M        = 1.50     # ...bu kadar onune kadar
 MIN_NOKTA       = 3        # Bir seyi engel saymak icin gereken en az nokta sayisi
@@ -51,7 +52,7 @@ def _ortanca(ham):
     return float(np.median(_gecmis))
 
 
-TEKER_ARASI_M  = 0.25      # On-arka dingil arasi (koridorun bukulmesi icin)
+TEKER_ARASI_M  = 0.35      # On-arka dingil arasi (23 Kasim olcumu: 35 cm)
 MIN_DIREKSIYON = 0.02      # Bundan kucuk direksiyonda koridor duz
 _DIR = {'aci': 0.0}        # son HAREKET HALINDEKI direksiyon (rad, + sola)
 
@@ -73,6 +74,28 @@ def _yol_ortasi(x):
     return np.sign(R) * (abs(R) - np.sqrt(R * R - xx * xx))
 
 
+AYAR_ADLARI = ("ON_ACI_RAD", "MIN_MESAFE_M", "X_MIN_M", "MAX_BAKIS_M", "ARAC_YARI_EN_M",
+               "SERIT_EN_M", "YAN_TARAF", "YAN_ARKA_M", "YAN_ON_M", "MIN_NOKTA",
+               "ORTANCA_TARAMA", "TEKER_ARASI_M")
+
+
+def ayarla(**kv):
+    """configs/autotrack.yaml -> obstacle: bolumunu uygular (NFR-06). Bilinmeyen anahtar hata verir.
+    Anahtarlar kucuk harfle de yazilabilir (x_min_m: 0.15)."""
+    g = globals()
+    for k, v in kv.items():
+        ad = k.upper()
+        if ad not in AYAR_ADLARI:
+            raise KeyError("bilinmeyen engel ayari: %s" % k)
+        if ad == "YAN_TARAF":
+            v = str(v).strip().lower()
+            if v not in ("sag", "sol"):
+                raise ValueError("yan_taraf 'sag' ya da 'sol' olmali: %r" % v)
+            g[ad] = v
+        else:
+            g[ad] = type(g[ad])(v)
+
+
 def engel_bul(scan, angle_min=None, angle_increment=None):
     """LiDAR taramasindan on engeli ve yan seridi kontrol eder.
 
@@ -81,7 +104,7 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     Cikti : (mesafe_m, guvenilir, yan_serit_bos)
             mesafe_m      : aracin onundeki en yakin engelin mesafesi (m). Onde bir sey yoksa 10.0
             guvenilir     : tarama on bolgede yeterince gecerli olcum iceriyorsa True
-            yan_serit_bos : sol (sollama) seridinde arac yanindan 1,5 m onune kadar engel yoksa True
+            yan_serit_bos : YAN_TARAF'taki seritte arac yanindan 1,5 m onune kadar engel yoksa True
     """
     if angle_min is None:
         ranges, angle_min, angle_increment = scan.ranges, scan.angle_min, scan.angle_increment
@@ -112,8 +135,12 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
         ham = YOK_MESAFE_M
     mesafe = _ortanca(ham)
 
-    # Sol yan serit (Turkiye'de sollama soldan)
-    yan = gecerli & (x > YAN_ARKA_M) & (x < YAN_ON_M) & (y > ARAC_YARI_EN_M) & (y < ARAC_YARI_EN_M + SERIT_EN_M)
+    # Yan serit: pistte SAGDA (y < 0). Koridor gibi aracin gidecegi yaya gore kaydirilir.
+    # Kenar: kendi serit cizgimiz aracin ~SERIT_EN/2 yaninda; yan serit ondan sonra baslar.
+    yon = -1.0 if YAN_TARAF == "sag" else 1.0
+    yy = yon * (y - yc)                                  # yan serite dogru (+)
+    ic = SERIT_EN_M / 2 - 0.05
+    yan = gecerli & (x > YAN_ARKA_M) & (x < YAN_ON_M) & (yy > ic) & (yy < ic + SERIT_EN_M)
     yan_serit_bos = int(np.count_nonzero(yan)) < MIN_NOKTA
 
     return mesafe, bool(guvenilir), bool(yan_serit_bos)

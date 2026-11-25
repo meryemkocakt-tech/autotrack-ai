@@ -62,6 +62,9 @@ class ObstacleNode(Node):
         super().__init__("obstacle_node")
         cfg = load_config()
         self.cfg = cfg["obstacle"]         # Sevval'in kendi ayarlari
+        _ET.ayarla(**(self.cfg or {}))     # yaml'daki obstacle: degerleri (NFR-06)
+        self.get_logger().info("Engel ayarlari: yan serit %s, x_min %.2f m, serit %.2f m"
+                               % (_ET.YAN_TARAF, _ET.X_MIN_M, _ET.SERIT_EN_M))
         # Sensor QoS (BEST_EFFORT): LiDAR surucusu hangi modda yayin yaparsa yapsin veri gelir.
         # Virajda engel koridorunu bukmek icin aracin direksiyon acisi (Sevval, 23 Kasim)
         self.create_subscription(AckermannDriveStamped, "/ackermann_cmd",

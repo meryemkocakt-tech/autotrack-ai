@@ -29,11 +29,19 @@ topics:
 # Hata metre cinsinden geliyor.
 # ---------------------------------------------------------------------------
 pid:
-  Kp: 1.5
+  # 25 Kasim (Esma): kapali dongu simulasyonu (pid_sim.py, yeni korumalar + HEADING_GAIN 0.3):
+  #   Kp 1.5 / Kd 0.1 -> direksiyon zıplamasi 18-24, sag virajda doyum %9-14
+  #   Kp 1.2 / Kd 0.2 -> zıplama 0-1, en buyuk sapma 10 cm (iki yon). Persembe pistte dogrulanacak.
+  Kp: 1.2
   Ki: 0.05
-  Kd: 0.1                 # 23 Kasim pist: 0.3 ile her acilista elle 0.1 yapiliyordu (Esma)
+  Kd: 0.2
   max_steering: 0.34      # radyan (~19,5 derece)
   filter_window: 3
+  # Zikzaga karsi (24 Kasim pist, pid_controller.py ve test_pid_zikzak.py):
+  hold_lost: 0.3          # s: serit bir anlik kaybolunca direksiyonu 0 yapma, son komutu tut
+  d_jump: 0.10            # m: hata tek adimda bundan fazla atlarsa o adimin turevi 0
+  d_tau: 0.10             # s: turev suzgeci (0 = kapali)
+  d_max: 0.15             # rad: turev teriminin direksiyona en fazla katkisi
 
 # ---------------------------------------------------------------------------
 # Esma: hiz sinirlayici (src/control/speed_limiter_node.py)
@@ -68,7 +76,14 @@ decision:
   OBST_SLOW_ENTER: 1.00
   OBST_SLOW_EXIT: 1.20
   OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
-  ENABLE_AVOID: false
+  ENABLE_AVOID: true       # 25 Kasim: sollama yazildi (state_machine + lane_offset). Kapatmak icin false.
+  AVOID_SIDE: sag          # yan serit pistte SAGDA; obstacle.yan_taraf ile ayni olmali
+  AVOID_START_M: 1.6       # LiDAR'dan; kutu bu mesafeye gelince yan serite gecis baslar
+  AVOID_PASS_M: 2.6        # gecis basindan bu kadar yol sonra geri donus (hiz x zaman)
+  AVOID_RETURN_M: 2.0      # geri donus bu kadar yolda biter
+  AVOID_ABORT_M: 0.3       # gecisin ilk 30 cm'sinde yan serit dolarsa vazgec, dur
+  AVOID_STOP_M: 0.35       # sollarken onde bundan yakin engel: dur
+  AVOID_NEED_LINES: 2      # sadece iki cizgi gorulurken (duz yol) sollamaya basla
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
   # CLOSE_H: kutu en az bu kadar piksel yuksekse "yakin". 1280x720'den 512/720 oraniyla
@@ -106,7 +121,9 @@ decision_core:
   DETECTION_TIMEOUT: 0.5
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
-  HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
+  HEADING_GAIN: 0.3       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
+                          # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
+                          # takipcide dogrulandi (sag viraj karelerinde aci +). Sorun olursa 0 yap.
   DS_TIMEOUT: 1.0         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur). 25 Kasim: 0,5 -> 1,0
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
@@ -122,8 +139,27 @@ telemetry:
 # Sevval: serit ve engel (src/perception/lane_node.py, obstacle_node.py)
 # Kendi ayarlarini buraya ekleyebilirsin, kodunda cfg["lane"]["..."] ile okursun.
 # ---------------------------------------------------------------------------
-lane: {}
-obstacle: {}
+lane:
+  yontem: kusbakisi        # kusbakisi (25 Kasim, sol/sag cizgi ayri takip) | eski (seridi_bul)
+  serit_cm: 65.0           # bant ortasindan ortasina (23 Kasim: 64,5-65,5)
+  bakis_cm: 40.0           # sapma tampondan bu kadar ileride olculur
+  parlaklik_esik: 28       # bant secilmiyorsa (karanlik) dusur, leke seciliyorsa artir
+  unut_kare: 15            # bu kadar kare serit yoksa takip unutulur (~1 sn)
+obstacle:
+  yan_taraf: sag           # yan serit pistte SAGDA (decision.AVOID_SIDE ile ayni)
+  serit_en_m: 0.64         # yan serit 62,5 / normal 65,5 cm
+  teker_arasi_m: 0.35      # dingil (23 Kasim olcumu)
+  x_min_m: 0.15            # LiDAR-tampon ~0,18 m (hesap; Persembe olculecek)
+  yan_on_m: 2.0            # yan serit kontrolu LiDAR'in 2 m onune kadar (sollama 1,6 m'de basliyor)
+
+# ---------------------------------------------------------------------------
+# Esma: sollamada hedef seridi kaydirma (src/control/lane_offset.py, FR-23/24)
+# ---------------------------------------------------------------------------
+lane_offset:
+  enabled: true
+  width: 0.64              # iki serit ortasi arasi (65,5 + 62,5) / 2
+  duration: 2.0            # s: hedefin kayma suresi
+  jump_tol: 0.15           # serit kodu yan serite kilitlenince olcum bu toleransla width kadar atlar
 
 # ---------------------------------------------------------------------------
 # Meryem Betul: taniyici (src/perception/detector_node.py)

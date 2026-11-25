@@ -44,9 +44,24 @@ PARAMS = {
     "OBST_SLOW_EXIT": 1.20,
     "OBST_CONFIRM_S": 0.2,      # engel bu kadar sn ust uste yakin kalmadan DURMA (beklerken yavaslar)
 
-    # Engelden kacis. Yan seride gecis manevrasini henuz kimse yazmadi;
-    # o yuzden kapali. Kapaliyken arac engelin onunde durur.
+    # Engelden kacis / sollama (FR-23) ve yol calismasinin etrafindan dolasma (FR-24).
+    # Kapaliyken arac engelin onunde durur. Acikken (Esma, 25 Kasim):
+    #   1) Onde AVOID_START_M'den yakin engel OBST_CONFIRM_S boyunca gorulur, yan serit bos ve
+    #      iki serit cizgisi de goruluyorsa (duz yol; virajda duvar tetiklemesin) sollama baslar.
+    #   2) Karar dugumu hedefi AVOID_SIDE'a bir serit kaydirir (src/control/lane_offset.py).
+    #   3) Baslangictan AVOID_PASS_M yol gidilince geri donus baslar; AVOID_RETURN_M sonra biter.
+    #      Yol, verilen hiz x zaman ile sayilir (odometri guvenilmez, 23-24 Kasim).
+    #   Ilk AVOID_ABORT_M icinde yan serit dolarsa vazgecilir (dur). Sollarken engel
+    #   AVOID_STOP_M'den yakina gelirse durulur.
+    # Mesafeler LiDAR'dan (LiDAR on tampondan ~18 cm geride).
     "ENABLE_AVOID": False,
+    "AVOID_SIDE": "sag",         # pistte yan serit SAGDA (23 Kasim)
+    "AVOID_START_M": 1.6,        # simulasyon: kutu en az 1,2 m onde iken baslamali
+    "AVOID_PASS_M": 2.6,         # baslangic + kutu + arac boyu + pay
+    "AVOID_RETURN_M": 2.0,       # geri donup seride yerlesme yolu
+    "AVOID_ABORT_M": 0.3,
+    "AVOID_STOP_M": 0.35,
+    "AVOID_NEED_LINES": 2,
 
     # Tespitler (Meryem Betul). Goruntu 896x512 piksel (ZED).
     "MIN_SCORE": 0.70,           # bundan az eminse yok say
@@ -150,6 +165,8 @@ class Decision:
     speed: Optional[float]
     reasons: List[str]
     steering_override: Optional[float] = None   # donuste sabit direksiyon; None = PID surer
+    # Sollama komutu (bir kez): "start" (yan serite gec), "back" (geri don), "cancel" (birak)
+    lane_cmd: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -180,6 +197,13 @@ class DecisionFSM:
         self.park_until = None           # FR-21: park girisinin bitis ani
         self.parked = False
         self.road_work_until = -1.0
+        # Sollama (FR-23/24)
+        self.avoid_phase = None          # None | "gecis" (yan serite/yan seritte) | "donus"
+        self.avoid_dist = 0.0            # bu evrede gidilen yol (m), hiz x zaman
+        self.avoid_close_since = None
+        self._last_t = None
+        self._last_speed = 0.0
+        self._lane_cmd = None
         # Her tespit icin "neden tepki verdim / vermedim" (Driver Station'da gosterilir, 24 Kasim)
         self.det_notes: List[dict] = []
 
@@ -338,6 +362,12 @@ class DecisionFSM:
 
     # ---- ana karar ----------------------------------------------------------
     def update(self, inp: Inputs) -> Decision:
+        k = self._update(inp)
+        self._last_t = inp.t
+        self._last_speed = k.speed or 0.0
+        return k
+
+    def _update(self, inp: Inputs) -> Decision:
         p = self.p
         t = inp.t
 
@@ -349,11 +379,13 @@ class DecisionFSM:
         # 1) Manuel her seyi ezer.
         if inp.manual:
             self.started = False   # LB birakilinca tekrar "basla" beklenir
+            self._avoid_cancel()
             return self._set(MANUAL_OVERRIDE, None, ["joystick LB basili"])
 
         # 2) Driver Station (laptop) durdurduysa: dur ve yeniden "basla" bekle.
         if inp.remote_stop:
             self.started = False
+            self._avoid_cancel()
             return self._set(STOP, 0.0, [inp.remote_stop])
 
         # 3) Basla komutu.
@@ -361,6 +393,7 @@ class DecisionFSM:
             self.started = True
             self.parked = False
         if not self.started:
+            self._avoid_cancel()
             return self._set(STOP, 0.0, ["basla komutu bekleniyor"])
 
         # FR-21: park girisi bittiyse park tamamlandi.
@@ -372,12 +405,12 @@ class DecisionFSM:
         stop_reasons = []
         if self.parked:
             stop_reasons.append("park tamamlandi")
-        avoid = False
-        if self.obstacle_level == "stop":
-            if p["ENABLE_AVOID"] and inp.side_lane_free:
-                avoid = True
-            else:
-                stop_reasons.append("engel cok yakin")
+        avoid = self._avoid_update(inp, lane_lost_for)
+        if avoid:
+            if self.avoid_close_since is not None and t - self.avoid_close_since >= p["OBST_CONFIRM_S"]:
+                stop_reasons.append("sollarken engel cok yakin")
+        elif self.obstacle_level == "stop":
+            stop_reasons.append("engel cok yakin")
         if self.light_stop:
             stop_reasons.append("kirmizi/sari isik")
         if t < self.stop_sign_until:
@@ -406,7 +439,10 @@ class DecisionFSM:
 
         # 4) Engelden kacis
         if avoid:
-            return self._set(AVOID_OBSTACLE, p["SPEED_AVOID"], ["engel, yan serit bos"])
+            why = ("sollama: yan seride geciliyor" if self.avoid_phase == "gecis"
+                   else "sollama: kendi seridine donuluyor")
+            return self._set(AVOID_OBSTACLE, p["SPEED_AVOID"],
+                             [why, "%.1f m" % self.avoid_dist])
 
         # 5) Yavaslama sebepleri
         slow_reasons = []
@@ -430,12 +466,64 @@ class DecisionFSM:
         # 6) Engel yok: normal surus
         return self._set(DRIVE, p["SPEED_DRIVE"], ["yol acik"] + self._pending_note())
 
+    # ---- sollama (FR-23 / FR-24) -------------------------------------------
+    def _avoid_cancel(self) -> None:
+        if self.avoid_phase is not None:
+            self._lane_cmd = "cancel"
+        self.avoid_phase = None
+        self.avoid_dist = 0.0
+        self.avoid_close_since = None
+
+    def _avoid_update(self, inp: Inputs, lane_lost_for: float) -> bool:
+        """Sollama evresini ilerletir. Sollama suruyorsa True."""
+        p, t = self.p, inp.t
+        d = inp.obstacle_m if (inp.obstacle_m is not None and inp.obstacle_valid) else None
+
+        if self.avoid_phase is None:
+            if not p["ENABLE_AVOID"] or d is None or d <= 0.0 or d >= p["AVOID_START_M"]:
+                self.avoid_close_since = None
+                return False
+            if self.avoid_close_since is None:
+                self.avoid_close_since = t
+            ready = (t - self.avoid_close_since >= p["OBST_CONFIRM_S"]
+                     and inp.side_lane_free
+                     and lane_lost_for == 0.0
+                     and (inp.line_count or 0) >= p["AVOID_NEED_LINES"])
+            if not ready:
+                return False
+            self.avoid_phase, self.avoid_dist = "gecis", 0.0
+            self.avoid_close_since = None
+            self._lane_cmd = "start"
+            return True
+
+        # suruyor: gidilen yolu say (son verilen hiz x gecen zaman)
+        if self._last_t is not None and t > self._last_t:
+            self.avoid_dist += self._last_speed * (t - self._last_t)
+        if self.avoid_phase == "gecis":
+            if self.avoid_dist < p["AVOID_ABORT_M"] and not inp.side_lane_free:
+                self._avoid_cancel()
+                return False
+            if self.avoid_dist >= p["AVOID_PASS_M"]:
+                self.avoid_phase, self.avoid_dist = "donus", 0.0
+                self._lane_cmd = "back"
+        elif self.avoid_phase == "donus" and self.avoid_dist >= p["AVOID_RETURN_M"]:
+            self.avoid_phase, self.avoid_dist = None, 0.0
+            return False
+        # sollarken bile onumuzde cok yakin engel: dur (sayac, cagiran tarafta onaylanir)
+        if d is not None and 0.0 < d < p["AVOID_STOP_M"] or d is not None and d <= 0.0:
+            if self.avoid_close_since is None:
+                self.avoid_close_since = t
+        else:
+            self.avoid_close_since = None
+        return True
+
     def _pending_note(self) -> List[str]:
         if self.pending_turn:
             return ["bekleyen donus: %s" % ("sol" if self.pending_turn == "left" else "sag")]
         return []
 
     def _set(self, state: str, speed: Optional[float], reasons: List[str],
-             steering: Optional[float] = None) -> Decision:
+             steering: Optional[float] = None, t: Optional[float] = None) -> Decision:
         self.state = state
-        return Decision(state, speed, reasons, steering)
+        cmd, self._lane_cmd = self._lane_cmd, None
+        return Decision(state, speed, reasons, steering, cmd)

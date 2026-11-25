@@ -29,8 +29,13 @@ Guvenlik kurallari:
 """
 
 import math
+import os
+import sys
 from dataclasses import dataclass
 from typing import List, Optional
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
+from lane_offset import LaneOffset   # noqa: E402  (Esma: sollamada hedefi bir serit kaydirir)
 
 from state_machine import DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE
 
@@ -85,11 +90,14 @@ def _ok(x) -> bool:
 
 
 class DecisionCore:
-    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None):
+    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None,
+                 lane_offset: Optional[dict] = None):
         """
         pid: Esma'nin PIDController'i (compute(error, cizgi_sayisi, current_time) ve reset()).
+        lane_offset: yaml'daki lane_offset: bolumu (width, duration, jump_tol, enabled).
         """
         self.pid = pid
+        self.offset = LaneOffset(**(lane_offset or {}))
         self.fsm = fsm or DecisionFSM()
         self.p = dict(CORE_PARAMS)
         if params:
@@ -233,6 +241,20 @@ class DecisionCore:
         ))
         self.start_pressed = False
         reasons = decision.reasons + extra
+
+        # Sollama: hedef seridi kaydir / geri getir (FR-23, FR-24)
+        if decision.lane_cmd == "start":
+            self.offset.start(self.fsm.p.get("AVOID_SIDE", "sag"), t)
+        elif decision.lane_cmd == "back":
+            self.offset.back(t)
+        elif decision.lane_cmd == "cancel":
+            self.offset.cancel()
+        # Kaydirma sadece gecerli olcume uygulanir: cizgi yokken (0,0,0) gelen sahte 0
+        # yeniden kilitlenme kontrolunu bozar.
+        if lateral is not None and line_count > 0:
+            lateral = self.offset.apply(lateral, t)
+        if self.offset.active:
+            reasons = reasons + ["hedef kaydirma %.2f m" % self.offset.offset(t)]
 
         # Manuel: komut yazma, joystick suruyor.
         if decision.state == MANUAL_OVERRIDE:
