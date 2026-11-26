@@ -88,7 +88,9 @@ async function drawFrame() {
       if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
       cv.getContext("2d").drawImage(bmp, 0, 0);
       bmp.close();                                     // bellegi hemen birak
-      if (cv.hidden) { cv.hidden = false; $("camEmpty").hidden = true; }
+      // Ilk karede "Kamera bekleniyor" yazisini kaldir. Eskiden sadece canvas gizliyse
+      // kaldiriliyordu; canvas baslangicta gizli olmadigi icin yazi goruntunun ustunde kaliyordu (26 Kasim).
+      if (cv.hidden || !$("camEmpty").hidden) { cv.hidden = false; $("camEmpty").hidden = true; }
     }
   } finally {
     drawing = false;

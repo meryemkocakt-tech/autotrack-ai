@@ -13,10 +13,20 @@ contextBridge.exposeInMainWorld("ds", {
     onRtt: (fn) => { const h = (_e, ms) => fn(ms); ipcRenderer.on("hb:rtt", h); return () => ipcRenderer.off("hb:rtt", h); },
   },
   lastCrash: () => ipcRenderer.invoke("app:lastCrash"),
+  version: () => ipcRenderer.invoke("app:version"),
+  // Kayıtları Jetson'dan bilgisayara indirme (downloads.js)
+  rec: {
+    download: (host) => ipcRenderer.invoke("rec:download", { host }),
+    cancel: () => ipcRenderer.send("rec:cancel"),
+    car: (enabled) => ipcRenderer.send("rec:car", { enabled }),
+    open: (dir) => ipcRenderer.invoke("rec:open", dir),
+    onState: (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on("rec:state", h); return () => ipcRenderer.off("rec:state", h); },
+  },
   jetson: {
     hasPassword: () => ipcRenderer.invoke("jetson:hasPassword"),
     forget: () => ipcRenderer.invoke("jetson:forget"),
-    find: (savedHost) => ipcRenderer.invoke("jetson:find", savedHost),
+    setPassword: (pw) => ipcRenderer.invoke("jetson:setPassword", pw),
+    find: (savedHost, quiet = false) => ipcRenderer.invoke("jetson:find", { savedHost, quiet }),
     prepare: (args) => ipcRenderer.invoke("jetson:prepare", args),
     shutdown: (args) => ipcRenderer.invoke("jetson:shutdown", args),
     onStep: (fn) => { const h = (_e, d) => fn(d); ipcRenderer.on("jetson:step", h); return () => ipcRenderer.off("jetson:step", h); },

@@ -155,5 +155,38 @@ class TestHttp(unittest.TestCase):
         self.assertIn(b"image/jpeg", chunk)
 
 
+class TestDuzeltmeler27Kasim(unittest.TestCase):
+
+    def test_13_olaylar_sadece_yenileri_gelir(self):
+        hub = Hub(clock=FakeClock())
+        hub.event("info", "a")
+        hub.event("info", "b")
+        first = hub.status(0)["events"]
+        self.assertEqual([e["text"] for e in first], ["a", "b"])
+        self.assertEqual(hub.status(first[-1]["id"], with_recording=False)["events"], [])
+
+    def test_14_her_acilisin_kimligi_var(self):
+        a = Hub(clock=FakeClock()).status()["boot"]
+        time.sleep(0.01)
+        b = Hub(clock=FakeClock()).status()["boot"]
+        self.assertNotEqual(a, b)
+
+    def test_15_rb_durumu_gider(self):
+        hub = Hub(clock=FakeClock())
+        self.assertIsNone(hub.status()["joy"]["rb"])        # joystick bilgisi yok
+        hub.update("joy", joy_lb=False, joy_start=False, joy_rb=True)
+        self.assertTrue(hub.status()["joy"]["rb"])
+
+    def test_16_kayit_ayni_anda_iki_kez_baslamaz(self):
+        hub = Hub(clock=FakeClock())
+        hub.recorder.lock.acquire()
+        try:
+            ok, msg = hub.recorder.start("x")
+        finally:
+            hub.recorder.lock.release()
+        self.assertFalse(ok)
+        self.assertIn("baslatiliyor", msg)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

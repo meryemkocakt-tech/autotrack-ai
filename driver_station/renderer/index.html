@@ -105,9 +105,10 @@
         <div class="kv-grid">
           <div class="kv"><span class="k">Komut hızı</span><span class="v" id="speedCmd">—</span></div>
           <div class="kv"><span class="k">Çıkış hızı</span><span class="v" id="speedOut">—</span></div>
-          <div class="kv"><span class="k">Ölçülen hız</span><span class="v" id="speedOdom">—</span></div>
+          <div class="kv" title="VESC'in ölçtüğü hız (/odom). Düşük hızda yanlış ölçüyor (24 Kasım), karar motoru kullanmıyor."><span class="k">Odom hızı <small class="muted">(yaklaşık)</small></span><span class="v" id="speedOdom">—</span></div>
           <div class="kv"><span class="k">Joystick</span><span class="v joy" id="joyState">—</span></div>
         </div>
+        <div class="rb-hint" id="rbHint" hidden>RB basılı değil: araç gitmez. Otonomda RB'yi basılı tutun.</div>
         <div class="steer">
           <svg viewBox="0 0 200 112" class="steer-svg">
             <path d="M20 100 A80 80 0 0 1 180 100" class="steer-arc"/>
@@ -159,6 +160,9 @@
         <input id="recName" class="input rec-name" value="surus" spellcheck="false" maxlength="40">
         <button class="btn small rec-btn" id="recBtn"><span class="rec-dot"></span><span id="recLabel">Başlat</span></button>
         <span class="rec-status" id="recStatus"></span>
+        <button class="btn small" id="dlBtn" hidden title="Son kaydı, telemetri CSV'lerini ve launch log'larını bilgisayara indirir">İndir</button>
+        <button class="btn small" id="dlOpen" hidden title="İndirilen kayıtların klasörü">Klasör</button>
+        <span class="dl-status" id="dlStatus"></span>
       </div>
       <span class="sep"></span>
       <button class="btn small" id="logClear">Temizle</button>
@@ -182,6 +186,10 @@
       </div>
       <label class="check"><input type="checkbox" id="setSound"> Uyarı sesleri</label>
       <label class="check"><input type="checkbox" id="setOverlay"> Kamerada tespit kutularını çiz</label>
+      <div class="pw-set" id="pwSet" hidden>
+        <label class="field"><span>Jetson şifresi (nvidia) <small class="muted" id="pwState"></small></span>
+          <input class="input" id="setPw" type="password" autocomplete="off" placeholder="değiştirmek için yazın"></label>
+      </div>
       <div class="car-ctl" id="carCtl" hidden>
         <span class="muted">Araç</span>
         <button class="btn small" id="rebootJetson">Jetson'ı yeniden başlat</button>
@@ -189,7 +197,7 @@
         <button class="btn small" id="forgetPw">Şifreyi unut</button>
       </div>
       <div class="modal-foot">
-        <span class="muted">Demo: <code>python3 src/bridge/ds_bridge_node.py --demo</code></span>
+        <span class="muted"><span id="appVersion"></span> · Demo: <code>python3 src/bridge/ds_bridge_node.py --demo</code></span>
         <button class="btn primary" id="settingsSave">Kaydet ve bağlan</button>
       </div>
     </div>
