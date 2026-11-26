@@ -95,10 +95,17 @@ class TestEngel(unittest.TestCase):
         step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state, STOP)
         fsm = started_fsm(ENABLE_AVOID=True)
-        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
-        self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state,
+        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True, right_lane=True)
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True, right_lane=True).state,
                          AVOID_OBSTACLE)
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.4, side_lane_free=False).state, STOP)
+
+    def test_08b_sagda_serit_yoksa_gecmez_durur(self):
+        """26 Kasim: pist sonunda duvari engel sanip saga gecti. Kamera sag seridi gormezse durur."""
+        fsm = started_fsm(ENABLE_AVOID=True)
+        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True, right_lane=False)
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True,
+                              right_lane=False).state, STOP)
 
 
 class TestBozukYol(unittest.TestCase):
@@ -106,7 +113,7 @@ class TestBozukYol(unittest.TestCase):
 
     def test_acikken_sag_serite_gecer(self):
         fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
-        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0, right_lane=True)
         self.assertEqual(k.state, AVOID_OBSTACLE)
         self.assertEqual(k.lane_cmd, "start")
         self.assertIn("bozuk yol", k.reasons[0])
@@ -122,6 +129,11 @@ class TestBozukYol(unittest.TestCase):
         k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
         self.assertEqual(k.state, SLOW_DOWN)
 
+    def test_sagda_serit_yoksa_gecmez_yavaslar(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0, right_lane=False)
+        self.assertEqual(k.state, SLOW_DOWN)
+
     def test_tek_cizgide_gecise_baslamaz(self):
         fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
         k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0, line_count=1)
@@ -130,7 +142,7 @@ class TestBozukYol(unittest.TestCase):
     def test_yol_bitince_doner_ve_biter(self):
         fsm = started_fsm(ENABLE_DAMAGE_AVOID=True, DAMAGE_PASS_M=1.0, AVOID_RETURN_M=1.0,
                           SPEED_AVOID=0.25)
-        step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
+        step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0, right_lane=True)
         komutlar, t = [], 1.0
         while t < 20:
             t += 0.05

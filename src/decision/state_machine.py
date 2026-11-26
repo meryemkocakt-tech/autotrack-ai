@@ -68,6 +68,9 @@ PARAMS = {
     "ENABLE_DAMAGE_AVOID": False,
     "DAMAGE_PASS_M": 2.6,        # gecis basindan donuse kadar yol (pistte olculup ayarlanacak)
     "DAMAGE_NEED_SIDE_FREE": True,
+    # 26 Kasim pist: pist sonunda duvari engel sanip saga gecti, yoldan cikti. Gecise (engel ya da
+    # bozuk yol) sadece kamera sagda 3. seridi goruyorsa baslanir (lane_node, /autotrack/right_lane).
+    "AVOID_NEED_RIGHT_LANE": True,
 
     # Tespitler (Meryem Betul). Goruntu 896x512 piksel (ZED).
     "MIN_SCORE": 0.70,           # bundan az eminse yok say
@@ -162,6 +165,7 @@ class Inputs:
     side_lane_free: bool = False           # yan serit bos mu
     at_intersection: bool = False          # kavsaga gelindi mi (Sevval, FR-18)
     road_damage: bool = False              # kamera onde bozuk yol goruyor mu (26 Kasim)
+    right_lane: bool = False               # kamera sagda 3. seridi goruyor mu (26 Kasim)
     remote_stop: Optional[str] = None      # Driver Station durdurdu mu; doluysa sebep yazisi
     detections: List[Detection] = field(default_factory=list)
 
@@ -492,7 +496,8 @@ class DecisionFSM:
 
         if self.avoid_phase is None:
             # Bozuk yol: kamera gordu (lane_node zaten birkac kare onayladi)
-            if (p["ENABLE_DAMAGE_AVOID"] and inp.road_damage and lane_lost_for == 0.0
+            sag_tamam = inp.right_lane or not p["AVOID_NEED_RIGHT_LANE"]
+            if (p["ENABLE_DAMAGE_AVOID"] and inp.road_damage and lane_lost_for == 0.0 and sag_tamam
                     and (inp.line_count or 0) >= p["AVOID_NEED_LINES"]
                     and (inp.side_lane_free or not p["DAMAGE_NEED_SIDE_FREE"])):
                 self.avoid_phase, self.avoid_dist, self.avoid_mode = "gecis", 0.0, "bozuk"
@@ -505,7 +510,7 @@ class DecisionFSM:
             if self.avoid_close_since is None:
                 self.avoid_close_since = t
             ready = (t - self.avoid_close_since >= p["OBST_CONFIRM_S"]
-                     and inp.side_lane_free
+                     and inp.side_lane_free and sag_tamam
                      and lane_lost_for == 0.0
                      and (inp.line_count or 0) >= p["AVOID_NEED_LINES"])
             if not ready:

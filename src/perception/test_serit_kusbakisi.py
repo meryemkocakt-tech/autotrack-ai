@@ -179,6 +179,35 @@ class TestTakip(unittest.TestCase):
         self.assertAlmostEqual(b[0], a[0], delta=0.01)
 
 
+class TestSeritDegisimi(unittest.TestCase):
+    """26 Kasim: bozuk yolda sag serite gecerken cizgi aracin altindan gecince serit kayboluyordu."""
+
+    def gecis(self, degisim, adim=4.0, aci_max=0.4, hedef=-64.0):
+        t = K.SeritTakip()
+        t.serit_degisimi = degisim
+        git = list(np.arange(0, hedef - 0.1, -adim))
+        don = list(np.arange(hedef, 0.1, adim))
+        ms = git + [hedef] * 8 + don
+        acilar = ([-aci_max * math.sin(math.pi * i / len(git)) for i in range(len(git))] + [0] * 8
+                  + [aci_max * math.sin(math.pi * i / len(don)) for i in range(len(don))])
+        n = []
+        for i, (m, a) in enumerate(zip(ms, acilar)):
+            n.append(K.olc(kameraya(zemin(m, aci_rad=a, yan_serit=True, seed=i)), t)[2])
+        return n
+
+    def test_serit_degisiminde_serit_kaybolmaz(self):
+        n = self.gecis(True)
+        art_arda, en_uzun = 0, 0
+        for x in n:
+            art_arda = art_arda + 1 if x == 0 else 0
+            en_uzun = max(en_uzun, art_arda)
+        self.assertLessEqual(en_uzun, 2)               # 15 fps'te ~0,15 sn; durma 1,5 sn'de
+        self.assertLessEqual(n.count(1), 3)
+
+    def test_degisim_modu_tek_cizgiyi_azaltir(self):
+        self.assertLess(self.gecis(True).count(1), self.gecis(False).count(1))
+
+
 class TestGercekKareler(unittest.TestCase):
     """23 Kasim pistinden kareler (varsa)."""
     KLASOR = os.path.join(HERE, "ornek_kareler")

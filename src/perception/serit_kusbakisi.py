@@ -69,7 +69,11 @@ AYAR = {
     "bozuk_bakis_cm": 128.0,  # kusbakisinin sonuna kadar (150 cm)
     "bozuk_koyu": 0.55,
     "bozuk_esik": 4.0,       # % : bozuk yol 1 m %11, 1,5 m %1,3; normal pist en cok %0,7
-    "bozuk_kare": 3,         # ust uste bu kadar kare aday olunca "bozuk yol var" (15 fps ~0,2 s)
+    "bozuk_kare": 3,
+    # Sagda 3. serit var mi (26 Kasim): sag cizginin bu kadar sagina kadar bir cizgi daha aranir.
+    # Pist kareleri: 3. seritte dis cizgi sag cizginin 40-48 cm sagi; duz yol/viraj/zebrada yok.
+    "sag_serit_min_cm": 30.0,
+    "sag_serit_max_cm": 85.0,         # ust uste bu kadar kare aday olunca "bozuk yol var" (15 fps ~0,2 s)
 }
 
 # Eski algilamanin 17 Kasim canli testinden gelen olcum duzeltmesi (ham cm -> gercek cm).
@@ -232,13 +236,15 @@ def _konum_uygun(f):
     return abs(_x_at(f, AYAR["y_min"])) >= AYAR["orta_yasak_cm"]
 
 
-def _iz(m, x0_cm, arama_yari_cm):
-    """_cizgi_izle + uydurma + konum kontrolu. Donus: (f, iz) ya da None."""
+def _iz(m, x0_cm, arama_yari_cm, orta_kontrol=True):
+    """_cizgi_izle + uydurma + konum kontrolu. Donus: (f, iz) ya da None.
+    orta_kontrol=False: zaten takip edilen cizgi (serit degistirirken aracin altindan gecer,
+    parlama sayilmamali; 26 Kasim pist: kontrol yuzunden serit degisiminde serit kayboluyordu)."""
     iz = _cizgi_izle(m, x0_cm, arama_yari_cm)
     if iz is None:
         return None
     f = _uydur(*iz)
-    return (f, iz) if _konum_uygun(f) else None
+    return (f, iz) if (not orta_kontrol or _konum_uygun(f)) else None
 
 
 def _adaylar(m):
@@ -261,6 +267,9 @@ def _adaylar(m):
 
 class SeritTakip:
     def __init__(self):
+        # Arac serit degistirirken (karar: AVOID_OBSTACLE) True. O zaman aracin altindan gecen
+        # cizgi parlama sayilmaz. Diger zamanlarda tam ondeki cizgi her zaman elenir (parlama).
+        self.serit_degisimi = False
         self.sifirla()
 
     def sifirla(self):
@@ -276,7 +285,7 @@ class SeritTakip:
         adaylar = _adaylar(m)
         izler = []
         for x in adaylar:
-            z = _iz(m, x, AYAR["takip_yari_cm"])
+            z = _iz(m, x, AYAR["takip_yari_cm"], orta_kontrol=not self.serit_degisimi)
             if z is not None:
                 izler.append(z)
         if not izler:
@@ -298,8 +307,12 @@ class SeritTakip:
                 if skor is None or s < skor:
                     en_iyi, skor = (izler[i], izler[j]), s
         if en_iyi:
-            return en_iyi
-        # cift yok: araca en yakin tek cizgi, tarafi konumundan
+            return en_iyi                              # genisligi tutan cift: ortadaki cizgi de olabilir
+        # cift yok: araca en yakin tek cizgi, tarafi konumundan. Tek basina aracin tam onundeki
+        # "cizgi" parlama olabilir, elenir.
+        izler = [z for z in izler if _konum_uygun(z[0])]
+        if not izler:
+            return None, None
         tek = min(izler, key=lambda z: abs(_x_at(z[0], yb)))
         return (tek, None) if _x_at(tek[0], yb) < 0 else (None, tek)
 
@@ -309,9 +322,9 @@ class SeritTakip:
         sol = sag = None
         if self.sol is not None or self.sag is not None:
             if self.sol is not None:
-                sol = _iz(m, self.sol, AYAR["takip_yari_cm"])
+                sol = _iz(m, self.sol, AYAR["takip_yari_cm"], orta_kontrol=not self.serit_degisimi)
             if self.sag is not None:
-                sag = _iz(m, self.sag, AYAR["takip_yari_cm"])
+                sag = _iz(m, self.sag, AYAR["takip_yari_cm"], orta_kontrol=not self.serit_degisimi)
             # iki takip ayni cizgiye kaydiysa (cok yakin) uzak olani birak
             if sol and sag and abs(_x_at(sag[0], yb) - _x_at(sol[0], yb)) < AYAR["genislik_min_cm"]:
                 if abs(_x_at(sol[0], yb) - (self.sol or 0)) <= abs(_x_at(sag[0], yb) - (self.sag or 0)):
@@ -375,6 +388,11 @@ def sifirla():
     _TAKIP.sifirla()
 
 
+def serit_degisimi(acik):
+    """lane_node karar motorunun modunu dinler; AVOID_OBSTACLE iken True verir."""
+    _TAKIP.serit_degisimi = bool(acik)
+
+
 def olc(img, takip=None):
     """BGR goruntu -> (sapma_m, aci_rad, cizgi_sayisi) ya da (0, 0, 0)."""
     t = takip or _TAKIP
@@ -385,6 +403,7 @@ def olc(img, takip=None):
     bev, gecerli = kusbakisi(np.ascontiguousarray(img))
     t._son_bev = (bev, gecerli)
     m = bant_maskesi(bev, gecerli)
+    t._son_maske = m
     r = t.guncelle(m)
     if r is None:
         return 0.0, 0.0, 0
@@ -429,6 +448,21 @@ def bozuk_oran(takip=None):
     return 100.0 * np.count_nonzero(koyu) / np.count_nonzero(bolge)
 
 
+def sag_serit_var(takip=None):
+    """Son karede kendi seridimizin sag cizgisinin sagında ikinci bir cizgi (3. serit) var mi."""
+    t = takip or _TAKIP
+    m = getattr(t, "_son_maske", None)
+    if m is None or t.sag is None:
+        return False
+    # 3. seridin dis cizgisi bir serit genisligi saginda aranir (dar pencere: sag cizgiye yakin
+    # catal/parca secilmesin). Cizgi uzakta baslayip capraz gelebilir; en alta uzatilmis konumu kontrol edilir.
+    iz = _cizgi_izle(m, t.sag + AYAR["serit_cm"] - 2.5, AYAR["takip_yari_cm"])
+    if iz is None:
+        return False
+    fark = _x_at(_uydur(*iz), AYAR["y_min"]) - t.sag
+    return AYAR["sag_serit_min_cm"] <= fark <= AYAR["sag_serit_max_cm"]
+
+
 class BozukYol:
     """Ust uste bozuk_kare kare bozuk_esik'i asarsa True. Tek karelik golge/el tetiklemez."""
 
@@ -438,6 +472,18 @@ class BozukYol:
     def guncelle(self, oran):
         self.say = self.say + 1 if oran >= AYAR["bozuk_esik"] else 0
         return self.say >= AYAR["bozuk_kare"]
+
+
+class Onay:
+    """Ust uste n kare True gelince True (sag serit var mi gibi kararlar icin)."""
+
+    def __init__(self, n=None):
+        self.n = n
+        self.say = 0
+
+    def guncelle(self, deger):
+        self.say = self.say + 1 if deger else 0
+        return self.say >= (self.n or AYAR["bozuk_kare"])
 
 
 def _cikis(merkez_cm, aci, n):

@@ -3,7 +3,7 @@
 Platform: OpenZeka MARC autonomous vehicle kit (F1TENTH-based software stack).
 Maintainer: Meryem Esma Eröz (WP1 – Hardware & Vehicle Control)
 Last verified: 14 October 2026 (first successful joystick drive, M1)
-Last updated: 25 November 2026 (overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
+Last updated: 26 November 2026 (LiDAR–bumper measured; settings validated on track 3/3 laps; restart/reboot procedure; overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
 
 ---
 
@@ -29,7 +29,7 @@ Last updated: 25 November 2026 (overtaking geometry, lane width settings; measur
 | Width (outside of wheels) | 29 cm |
 | Wheelbase (axle to axle) | 35 cm |
 | Front overhang (front axle to bumper) | 10 cm |
-| LiDAR to front bumper | ≈ 18 cm (calculated: TF base_link→laser 27 cm, base_link = rear axle, 35 + 10 = 45 cm; **not yet measured**) |
+| LiDAR to front bumper | **13 cm** (LiDAR centre to bumper tip, measured 26 Nov; the earlier TF-based estimate was 18 cm) |
 | Ground clearance (lowest point) | 4 cm |
 | LiDAR scan plane above floor | **18 cm** |
 | ZED lens centre above floor | **28 cm** |
@@ -241,6 +241,22 @@ Rebuilt 23 Nov 2026 (U-shaped track: right straight → two right curves → lef
 | Overtaking section, side lane (right) | 62.5 cm |
 
 The track average is now ≈ 65 cm, not 67.5 cm. Since 25 Nov the lane tracker (`serit_kusbakisi.py`) uses `lane.serit_cm: 65` from the yaml, the obstacle code uses `obstacle.serit_en_m: 0.64`, and the lane shift for overtaking uses `lane_offset.width: 0.64` (centre of normal lane to centre of side lane).
+
+### Settings validated on the track (26 Nov 2026)
+
+| Setting | Value | Result |
+|---|---|---|
+| Lane detector | `lane.yontem: kusbakisi` (bird's-eye tracker) + `orta_yasak_cm: 12` (ceiling-light glare filter) | |
+| PID | `Kp 0.8`, `Ki 0.05`, `Kd 0.2` | **3/3 laps, both curves in both directions, very little zigzag** |
+| Heading gain | `decision_core.HEADING_GAIN: 0.15` | 0.3 zigzagged; Kd 0.3 lost curve 2 |
+| STOP sign | `CLOSE_H_STOP_SIGN: 45` px | sign at ~1 m = 47 px (score 0.75–0.95); with 85 the car reacted only at ~55 cm |
+| Obstacle | `OBST_STOP_ENTER 0.50` m from LiDAR ≈ 37 cm from the bumper | a 22 cm box was seen late while driving (≈ 55 cm) and hit; the LiDAR scans at 18 cm height, use obstacles ≥ 35 cm |
+
+Working state is frozen on branch **`calisan-26kasim`** (`git checkout calisan-26kasim` to go back).
+
+**Restarting AutoTrack:** `stop_autotrack.sh` + `start_autotrack.sh` sometimes leaves the decision node without lane/obstacle data (`serit bilgisi gelmiyor`). Fix: `sudo reboot` → bringup in tmux → `start_autotrack.sh`. After every reboot the ROS daemon must be refreshed (`ros2 daemon stop; ros2 daemon start`) before `ros2 topic` commands. The Driver Station app in **Disable** blocks the joystick Start/RB.
+
+**Damaged road / road works zone (team decision 26 Nov):** black debris in the own lane; the car moves to the right (3rd) lane and returns. Measured layout: side-lane start → first piece 132 cm, debris zone 44 cm, last piece → side-lane end 160 cm (side lane ≈ 3.4 m). The camera sees the debris from ≈ 1.3 m (`lane.bozuk_esik` 4 %); return after `DAMAGE_PASS_M` 2.4 m of commanded travel.
 
 ### Overtaking geometry (25 Nov 2026, closed-loop simulation `src/decision/test_sollama_kapali_dongu.py`)
 

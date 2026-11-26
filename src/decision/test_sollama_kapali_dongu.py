@@ -61,7 +61,7 @@ class SeritOlcer:
 
 
 def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=None,
-        bozuk_x=None, bozuk_boy=0.8):
+        bozuk_x=None, bozuk_boy=0.8, sag_serit=True):
     """bozuk_x verilirse kutu yerine kendi seridimizde [bozuk_x, bozuk_x+bozuk_boy] bozuk yol var:
     kamera aracin 0,2-1,2 m onunde ve arac kendi seridindeyken onu gorur (26 Kasim kareleri)."""
     cfg = cfg or load_config()
@@ -93,6 +93,7 @@ def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=Non
             koridor = abs(ly - 0.0) < 0.20 + 0.15
             d = ileri if (koridor and ileri > 0.15 and bozuk_x is None) else 10.0
             core.on_obstacle(t, d, True, yan_bos)
+            core.on_right_lane(t, sag_serit)
             if bozuk_x is not None:
                 on = a.x + TAMPON
                 gor = abs(a.y) < 0.25 and bozuk_x - 1.3 < on < bozuk_x + bozuk_boy - 0.2
@@ -139,6 +140,11 @@ class TestSollama(unittest.TestCase):
         self.assertIn(STOP, k["durum"])
         self.assertFalse(k["carpti"])
         self.assertLess(k["x"] + TAMPON, 4.0)
+
+    def test_sagda_serit_yoksa_gecmez(self):
+        k = kos(sag_serit=False, sure=25.0, fsm_ek={"ENABLE_AVOID": True})
+        self.assertNotIn(AVOID_OBSTACLE, k["durum"])
+        self.assertFalse(k["carpti"])
 
     def test_kapaliyken_durur(self):
         k = kos(fsm_ek={"ENABLE_AVOID": False}, sure=25.0)

@@ -68,7 +68,7 @@ from rclpy.node import Node                   # noqa: E402
 from sensor_msgs.msg import Image             # noqa: E402
 from rclpy.qos import qos_profile_sensor_data # noqa: E402
 from geometry_msgs.msg import Vector3         # noqa: E402
-from std_msgs.msg import Bool                 # noqa: E402
+from std_msgs.msg import Bool, String         # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -94,6 +94,15 @@ class LaneNode(Node):
         self.bozuk_pub = self.create_publisher(
             Bool, cfg["topics"].get("road_damage", "/autotrack/road_damage"), 10)
         self.bozuk_son = False
+        # Sagda 3. serit var mi: sagdan gecis ve bozuk yol gecisi sadece bu True iken baslar
+        self.sag_serit = serit_kusbakisi.Onay()
+        self.sag_pub = self.create_publisher(
+            Bool, cfg["topics"].get("right_lane", "/autotrack/right_lane"), 10)
+        # Karar motorunun modu: serit degistirirken (AVOID_OBSTACLE) aracin altindan gecen cizgi
+        # parlama sayilmasin (26 Kasim pist: bozuk yolda sag serite gecerken serit kayboluyordu)
+        self.create_subscription(String, cfg["topics"].get("state", "/autotrack/state"),
+                                 lambda m: serit_kusbakisi.serit_degisimi(m.data == "AVOID_OBSTACLE"),
+                                 10)
         self.last_warning = ""
         self.get_logger().info("Serit dugumu basladi: %s -> %s"
                                % (cfg["topics"]["camera"], cfg["topics"]["lane_error"]))
@@ -121,6 +130,12 @@ class LaneNode(Node):
                 self._warn_once("Bozuk yol olcumunde hata: %r" % (e,))
                 var = False
             self.bozuk_pub.publish(Bool(data=bool(var)))
+            try:
+                sag = self.sag_serit.guncelle(serit_kusbakisi.sag_serit_var())
+            except Exception as e:
+                self._warn_once("Sag serit olcumunde hata: %r" % (e,))
+                sag = False
+            self.sag_pub.publish(Bool(data=bool(sag)))
             if var != self.bozuk_son:
                 self.get_logger().info("Bozuk yol: %s" % ("GORULDU" if var else "bitti"))
                 self.bozuk_son = var
