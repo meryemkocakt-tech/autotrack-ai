@@ -14,6 +14,7 @@ obstacle_node.py icin fonksiyon: engel_bul(scan)
   bir engel kaybolur, arac tekrar kalkardi.
 """
 import math
+import time
 from collections import deque
 
 import numpy as np
@@ -54,14 +55,30 @@ def _ortanca(ham):
 
 TEKER_ARASI_M  = 0.35      # On-arka dingil arasi (23 Kasim olcumu: 35 cm)
 MIN_DIREKSIYON = 0.02      # Bundan kucuk direksiyonda koridor duz
-_DIR = {'aci': 0.0}        # son HAREKET HALINDEKI direksiyon (rad, + sola)
+# 26 Kasim pist: arac duz yolda hafif zikzak yaparken koridor her an direksiyonla saga-sola
+# bukuluyor, onundeki kutuyu ancak ~0,5 m kala goruyor ve kutuya carpti. Iki onlem:
+DIREKSIYON_TAU_S = 0.8     # koridor anlik direksiyona degil, bu sureli ortalamaya gore bukulur
+                           # (virajda direksiyon uzun sure kirik kalir; zikzak ortalamada ~0)
+DUZ_KORIDOR_M  = 1.0       # aracin tam onu bu mesafeye kadar her zaman bakilir (bukulmeden).
+                           # Pistte virajlar duvardan >= 40 cm uzak: virajda 1 m duz ileride duvar yok.
+_DIR = {'aci': 0.0, 't': None}   # suzulmus, son HAREKET HALINDEKI direksiyon (rad, + sola)
 
 
-def direksiyon_guncelle(aci, hiz):
+def direksiyon_guncelle(aci, hiz, t=None):
     """obstacle_node /ackermann_cmd geldikce cagirir. Arac dururken gelen 0 yok sayilir;
-    yoksa durduktan sonra koridor duzlesir, duvari gorur ve arac hic kalkmaz."""
-    if abs(hiz) > 0.05:
+    yoksa durduktan sonra koridor duzlesir, duvari gorur ve arac hic kalkmaz.
+    t: saniye (verilmezse saat); direksiyon DIREKSIYON_TAU_S ile suzulur."""
+    if abs(hiz) <= 0.05:
+        return
+    if t is None:
+        t = time.monotonic()
+    son = _DIR['t']
+    _DIR['t'] = t
+    if son is None or DIREKSIYON_TAU_S <= 0 or t - son > 1.0:
         _DIR['aci'] = float(aci)
+        return
+    k = min(1.0, max(0.0, (t - son) / (DIREKSIYON_TAU_S + (t - son))))
+    _DIR['aci'] += k * (float(aci) - _DIR['aci'])
 
 
 def _yol_ortasi(x):
@@ -76,7 +93,7 @@ def _yol_ortasi(x):
 
 AYAR_ADLARI = ("ON_ACI_RAD", "MIN_MESAFE_M", "X_MIN_M", "MAX_BAKIS_M", "ARAC_YARI_EN_M",
                "SERIT_EN_M", "YAN_TARAF", "YAN_ARKA_M", "YAN_ON_M", "MIN_NOKTA",
-               "ORTANCA_TARAMA", "TEKER_ARASI_M")
+               "ORTANCA_TARAMA", "TEKER_ARASI_M", "DIREKSIYON_TAU_S", "DUZ_KORIDOR_M")
 
 
 def ayarla(**kv):
@@ -128,6 +145,7 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     # aracin gidecegi yolun ustundeki engel yine gorulur (23 Kasim, 2. viraj).
     yc = _yol_ortasi(x)
     koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y - yc) < ARAC_YARI_EN_M)
+    koridor |= gecerli & (x > X_MIN_M) & (x < DUZ_KORIDOR_M) & (np.abs(y) < ARAC_YARI_EN_M)
     xs = np.sort(x[koridor])
     if len(xs) >= MIN_NOKTA:
         ham = float(xs[MIN_NOKTA - 1])   # tek bir gurultu noktasina kanmamak icin 3. en yakin nokta

@@ -106,6 +106,34 @@ class Temel(unittest.TestCase):
         d, _, _ = self.olc([(1.2, y) for y in np.linspace(0.05, 0.4, 20)])
         self.assertGreater(d, 1.5)
 
+    def zikzak(self, sure=3.0, genlik=0.2, periyot=1.2, hz=20):
+        """Duz yolda zikzak: direksiyon +-genlik arasinda salinir (26 Kasim pist)."""
+        for i in range(int(sure * hz)):
+            t = 100.0 + i / hz
+            E.direksiyon_guncelle(genlik * math.sin(2 * math.pi * t / periyot), 0.3, t=t)
+        return t
+
+    def test_zikzakta_ondeki_kutu_erken_gorulur(self):
+        """26 Kasim: zikzak yaparken kutu ~0,5 m'de goruluyordu, arac carpti."""
+        for uzak in (0.9, 1.4, 2.0):
+            importlib.reload(E)
+            self.zikzak()
+            E.direksiyon_guncelle(0.2, 0.3, t=103.05)   # en kotu an: direksiyon tam kirik
+            d, _, _ = self.olc(kutu(uzak, 0.0))
+            self.assertAlmostEqual(d, uzak, delta=0.05, msg=uzak)
+
+    def test_yakin_kutu_direksiyon_kirikken_de_gorulur(self):
+        E.direksiyon_guncelle(-0.3, 0.3, t=0.0)          # tek olcum: suzme yok, tam kirik
+        d, _, _ = self.olc(kutu(0.7, 0.0))
+        self.assertAlmostEqual(d, 0.7, delta=0.05)
+
+    def test_virajda_surekli_direksiyonla_koridor_bukulur(self):
+        for i in range(40):                              # 2 sn saga kirik (viraj)
+            E.direksiyon_guncelle(-0.25, 0.3, t=200.0 + i / 20)
+        self.assertLess(E._DIR['aci'], -0.2)
+        d, _, _ = self.olc([(1.2, y) for y in np.linspace(0.05, 0.4, 20)])
+        self.assertGreater(d, 1.5)                       # dis duvar engel degil
+
 
 if __name__ == "__main__":
     unittest.main()

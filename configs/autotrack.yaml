@@ -34,7 +34,8 @@ pid:
   #   Kp 1.2 / Kd 0.2 -> zıplama 0-1, en buyuk sapma 10 cm (iki yon). Persembe pistte dogrulanacak.
   # 26 Kasim pist (Esma): Kp 1.2 duzde zikzak; 1.0 ile iki viraj iki yonde de sorunsuz.
   # Kd 0.3 denendi: 2. viraj alinamadi, 0.2'de kalsin.
-  Kp: 1.0
+  # Kayitsiz surus, Kp 0.8: en iyi tur; cok az zikzak, iki viraj ve yaya gecidi sorunsuz.
+  Kp: 0.8
   Ki: 0.05
   Kd: 0.2
   max_steering: 0.34      # radyan (~19,5 derece)
@@ -156,6 +157,8 @@ obstacle:
   teker_arasi_m: 0.35      # dingil (23 Kasim olcumu)
   x_min_m: 0.15            # LiDAR-tampon ~0,18 m (hesap; Persembe olculecek)
   yan_on_m: 2.0            # yan serit kontrolu LiDAR'in 2 m onune kadar (sollama 1,6 m'de basliyor)
+  direksiyon_tau_s: 0.8    # 26 Kasim: koridor zikzakla sallanip kutuyu gec goruyordu (carpti); ortalama direksiyon
+  duz_koridor_m: 1.0       # aracin tam onu 1 m'ye kadar her zaman kontrol edilir
 
 # ---------------------------------------------------------------------------
 # Esma: sollamada hedef seridi kaydirma (src/control/lane_offset.py, FR-23/24)
