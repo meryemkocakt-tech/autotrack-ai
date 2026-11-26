@@ -84,7 +84,6 @@ class DecisionNode(Node):
             pid=PIDController(**cfg["pid"]),
             fsm=DecisionFSM(cfg["decision"]),
             params=cfg["decision_core"],
-            lane_offset=cfg["lane_offset"],
         )
 
         # PID sayilari ROS parametresi: arac durmadan ros2 param set ile ayarlanir
@@ -99,12 +98,6 @@ class DecisionNode(Node):
         self.create_subscription(Detection2DArray, topics["detections"], self._det_cb, 10)
         self.create_subscription(Bool, topics["intersection"],
                                  lambda m: self.core.on_intersection(self._now(), m.data), 10)
-        # Bozuk yol / yol calismasi: lane_node kendi seridimizde koyu parcalar gorurse True
-        self.create_subscription(Bool, topics.get("road_damage", "/autotrack/road_damage"),
-                                 lambda m: self.core.on_road_damage(self._now(), m.data), 10)
-        # Sagda 3. serit var mi: gecis sadece kamera sag seridi goruyorsa baslar
-        self.create_subscription(Bool, topics.get("right_lane", "/autotrack/right_lane"),
-                                 lambda m: self.core.on_right_lane(self._now(), m.data), 10)
         # Driver Station (laptop): 0 bagli degil, 1 Disable, 2 Enable, 3 Teleop
         self.create_subscription(UInt8, topics.get("ds_control", "/autotrack/ds_control"),
                                  lambda m: self.core.on_ds(self._now(), m.data), 10)
