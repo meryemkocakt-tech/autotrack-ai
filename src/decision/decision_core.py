@@ -65,15 +65,6 @@ CORE_PARAMS = {
     # /odom hep 0,864, 0,15'te hep 0. "Gidiyor mu" karari odometriye birakilmaz; odometri
     # sadece telemetride bilgi olarak kalir. VESC duzelince True yapilabilir.
     "USE_ODOM": False,
-    # Engel kilidi (26 Kasim pist: kutuya ve insana carpti). Engel kodu LiDAR'a 20 cm'den yakin
-    # noktalari aracin govdesi sayip atiyor; LiDAR-tampon 13 cm. Tampona yaklasan engel bir anda
-    # "yok" (10 m) oluyor ve arac 0,30 ile devam ediyordu (bugun 108 kez). Engel CLOSE_LATCH_M'den
-    # yakinken bir sonraki olcumde LATCH_FAR_M'den uzak gorunurse buna inanilmaz: arac durur ve
-    # Driver Station'dan yeniden Enable (ya da joystick Start) bekler. Uzaklasan engel arada
-    # 0,4-0,9 m gibi ara degerlerden gectigi icin kilidi tetiklemez.
-    "ENABLE_CLOSE_LATCH": True,
-    "CLOSE_LATCH_M": 0.35,
-    "LATCH_FAR_M": 1.0,
 }
 
 # Driver Station kanalindaki sayilar (src/bridge/ds_bridge_core.py ile ayni)
@@ -115,7 +106,6 @@ class DecisionCore:
         self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
         self.odom = None            # (t, olculen hiz m/s)
         self.rb_held = None         # RB (otonom izni) basili mi; joystick'ten hic bilgi yoksa None
-        self.obst_latch = None      # (t, son yakin mesafe): yakindaki engel bir anda kayboldu
 
     # ---- kanallardan gelen bilgiler -----------------------------------------
     def on_joy(self, t: float, lb_pressed: bool, start_pressed: bool,
@@ -137,13 +127,6 @@ class DecisionCore:
         if not _ok(front_distance_m):
             valid = False
             front_distance_m = None
-        prev = self.obstacle
-        if (self.p.get("ENABLE_CLOSE_LATCH", True) and self.obst_latch is None
-                and prev is not None and prev[2] and prev[1] is not None
-                and 0.0 < prev[1] < self.p["CLOSE_LATCH_M"]
-                and valid and front_distance_m is not None
-                and front_distance_m >= self.p["LATCH_FAR_M"]):
-            self.obst_latch = (t, prev[1])
         self.obstacle = (t, front_distance_m, bool(valid), bool(side_lane_free))
 
     def on_detections(self, t: float, detections: List[Detection]) -> None:
@@ -235,13 +218,6 @@ class DecisionCore:
                     and self.intersection[1])
 
         ds_start, ds_stop = self._ds_step(t)
-
-        # Engel kilidi: yakindaki engel bir anda kaybolduysa yeniden baslatilana kadar dur.
-        if self.obst_latch is not None and (ds_start or self.start_pressed):
-            self.obst_latch = None
-        if self.obst_latch is not None and not ds_stop:
-            ds_stop = ("engel %.2f m'de kayboldu: kontrol edip yeniden Enable verin"
-                       % self.obst_latch[1])
 
         decision = self.fsm.update(Inputs(
             t=t,
