@@ -58,6 +58,11 @@ AYAR = {
     "max_merkez_cm": 48.0,   # merkez araca bundan uzaksa olcum reddedilir
     "max_sicrama_cm": 18.0,  # takip varken merkez tek karede bundan fazla atlarsa reddedilir
     "max_red": 3,            # en fazla bu kadar kare ust uste reddedilir, sonra kabul edilir
+    # 26 Kasim pist kaydi: tavan lambalarinin cilali zemindeki parlamasi aracin tam onunde
+    # (x ~ -5..+10 cm) seridi boyunca uzanan beyaz bir serit gibi gorunuyor ve cizgi saniliyordu
+    # (duz yolda zikzak). Arac seridin icindeyken gercek cizgiler en altta aracin en az
+    # ~12 cm yaninda olur; tam onunde baslayan "cizgi" parlamadir ve elenir.
+    "orta_yasak_cm": 12.0,
 }
 
 # Eski algilamanin 17 Kasim canli testinden gelen olcum duzeltmesi (ham cm -> gercek cm).
@@ -215,6 +220,20 @@ def _egim_at(f, y):
     return float(np.polyval(np.polyder(f), y))
 
 
+def _konum_uygun(f):
+    """Cizgi en altta aracin tam onunde degilse (parlama degilse) True."""
+    return abs(_x_at(f, AYAR["y_min"])) >= AYAR["orta_yasak_cm"]
+
+
+def _iz(m, x0_cm, arama_yari_cm):
+    """_cizgi_izle + uydurma + konum kontrolu. Donus: (f, iz) ya da None."""
+    iz = _cizgi_izle(m, x0_cm, arama_yari_cm)
+    if iz is None:
+        return None
+    f = _uydur(*iz)
+    return (f, iz) if _konum_uygun(f) else None
+
+
 def _adaylar(m):
     """En alt bolgede bant olabilecek sutunlar (cm), en guclu once."""
     h, w = m.shape
@@ -250,10 +269,9 @@ class SeritTakip:
         adaylar = _adaylar(m)
         izler = []
         for x in adaylar:
-            iz = _cizgi_izle(m, x, AYAR["takip_yari_cm"])
-            if iz is not None:
-                f = _uydur(*iz)
-                izler.append((f, iz))
+            z = _iz(m, x, AYAR["takip_yari_cm"])
+            if z is not None:
+                izler.append(z)
         if not izler:
             return None, None
         yb = AYAR["bakis_cm"]
@@ -284,11 +302,9 @@ class SeritTakip:
         sol = sag = None
         if self.sol is not None or self.sag is not None:
             if self.sol is not None:
-                iz = _cizgi_izle(m, self.sol, AYAR["takip_yari_cm"])
-                sol = (_uydur(*iz), iz) if iz is not None else None
+                sol = _iz(m, self.sol, AYAR["takip_yari_cm"])
             if self.sag is not None:
-                iz = _cizgi_izle(m, self.sag, AYAR["takip_yari_cm"])
-                sag = (_uydur(*iz), iz) if iz is not None else None
+                sag = _iz(m, self.sag, AYAR["takip_yari_cm"])
             # iki takip ayni cizgiye kaydiysa (cok yakin) uzak olani birak
             if sol and sag and abs(_x_at(sag[0], yb) - _x_at(sol[0], yb)) < AYAR["genislik_min_cm"]:
                 if abs(_x_at(sol[0], yb) - (self.sol or 0)) <= abs(_x_at(sag[0], yb) - (self.sag or 0)):
@@ -298,14 +314,10 @@ class SeritTakip:
             # takip edilen taraf kaybolduysa, diger tarafin bir serit otesinde ara
             if sol and not sag:
                 tahmin = _x_at(sol[0], AYAR["y_min"]) + self.genislik
-                iz = _cizgi_izle(m, tahmin, AYAR["takip_yari_cm"])
-                if iz is not None:
-                    sag = (_uydur(*iz), iz)
+                sag = _iz(m, tahmin, AYAR["takip_yari_cm"])
             elif sag and not sol:
                 tahmin = _x_at(sag[0], AYAR["y_min"]) - self.genislik
-                iz = _cizgi_izle(m, tahmin, AYAR["takip_yari_cm"])
-                if iz is not None:
-                    sol = (_uydur(*iz), iz)
+                sol = _iz(m, tahmin, AYAR["takip_yari_cm"])
             if sol and sag:
                 g = _x_at(sag[0], yb) - _x_at(sol[0], yb)
                 if not (AYAR["genislik_min_cm"] <= g <= AYAR["genislik_max_cm"]):

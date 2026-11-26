@@ -211,6 +211,15 @@ class TestGercekKareler(unittest.TestCase):
             self.assertEqual(n, 2, ad)
             self.assertGreater(aci, 0.2, ad)
 
+    def test_tavan_lambasi_parlamasi_cizgi_sayilmaz(self):
+        """26 Kasim pist: aracin onundeki parlama cizgi sanilip zikzak yaptiriyordu."""
+        for ad in ("kare6_parlama_16s.jpg", "kare7_parlama_18s.jpg"):
+            t = K.SeritTakip()
+            K.olc(self.oku(ad), t)
+            for x in (t.sol, t.sag):
+                if x is not None:
+                    self.assertGreaterEqual(abs(x), K.AYAR["orta_yasak_cm"], ad)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,7 +32,9 @@ pid:
   # 25 Kasim (Esma): kapali dongu simulasyonu (pid_sim.py, yeni korumalar + HEADING_GAIN 0.3):
   #   Kp 1.5 / Kd 0.1 -> direksiyon zıplamasi 18-24, sag virajda doyum %9-14
   #   Kp 1.2 / Kd 0.2 -> zıplama 0-1, en buyuk sapma 10 cm (iki yon). Persembe pistte dogrulanacak.
-  Kp: 1.2
+  # 26 Kasim pist (Esma): Kp 1.2 duzde zikzak; 1.0 ile iki viraj iki yonde de sorunsuz.
+  # Kd 0.3 denendi: 2. viraj alinamadi, 0.2'de kalsin.
+  Kp: 1.0
   Ki: 0.05
   Kd: 0.2
   max_steering: 0.34      # radyan (~19,5 derece)
@@ -76,7 +78,8 @@ decision:
   OBST_SLOW_ENTER: 1.00
   OBST_SLOW_EXIT: 1.20
   OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
-  ENABLE_AVOID: true       # 25 Kasim: sollama yazildi (state_machine + lane_offset). Kapatmak icin false.
+  ENABLE_AVOID: false      # 26 Kasim pist: yaya gecidinden sonra pist sonundaki duvari engel sanip saga
+                           # gecti, yoldan cikti. Kamera sag seridi gormeden baslamamasi eklenene kadar kapali.
   AVOID_SIDE: sag          # yan serit pistte SAGDA; obstacle.yan_taraf ile ayni olmali
   AVOID_START_M: 1.6       # LiDAR'dan; kutu bu mesafeye gelince yan serite gecis baslar
   AVOID_PASS_M: 2.6        # gecis basindan bu kadar yol sonra geri donus (hiz x zaman)
@@ -121,9 +124,10 @@ decision_core:
   DETECTION_TIMEOUT: 0.5
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
-  HEADING_GAIN: 0.3       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
+  HEADING_GAIN: 0.15      # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
                           # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
-                          # takipcide dogrulandi (sag viraj karelerinde aci +). Sorun olursa 0 yap.
+                          # takipcide dogrulandi (sag viraj karelerinde aci +). 26 Kasim pist: 0.3 ile
+                          # zikzak, 0.15 ile iki viraj zikzaksiz. Sorun olursa 0 yap.
   DS_TIMEOUT: 1.0         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur). 25 Kasim: 0,5 -> 1,0
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
@@ -145,6 +149,7 @@ lane:
   bakis_cm: 40.0           # sapma tampondan bu kadar ileride olculur
   parlaklik_esik: 28       # bant secilmiyorsa (karanlik) dusur, leke seciliyorsa artir
   unut_kare: 15            # bu kadar kare serit yoksa takip unutulur (~1 sn)
+  orta_yasak_cm: 12.0      # 26 Kasim: aracin tam onunde (+-12 cm) baslayan "cizgi" tavan lambasi parlamasi
 obstacle:
   yan_taraf: sag           # yan serit pistte SAGDA (decision.AVOID_SIDE ile ayni)
   serit_en_m: 0.64         # yan serit 62,5 / normal 65,5 cm
