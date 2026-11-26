@@ -91,8 +91,8 @@ decision:
   AVOID_NEED_LINES: 2      # sadece iki cizgi gorulurken (duz yol) sollamaya basla
   # Bozuk yol + yol calismasi (26 Kasim ekip karari): kamera kendi seridimizde siyah parcalar
   # gorunce sag (3.) serite gec, DAMAGE_PASS_M sonra kendi seridine don. Sag serit doluysa yavasla.
-  ENABLE_DAMAGE_AVOID: true
-  DAMAGE_PASS_M: 2.6       # pistte: gec donuyorsa azalt, bozuk yola giriyorsa artir
+  ENABLE_DAMAGE_AVOID: false
+  DAMAGE_PASS_M: 2.4       # 26 Kasim olcum: 3. serit basi->parca 132, parca 44, parca->serit sonu 160 cm (sim)
   DAMAGE_NEED_SIDE_FREE: true   # LiDAR sag seridi hep dolu goruyorsa false yap
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
