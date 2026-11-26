@@ -68,6 +68,7 @@ from rclpy.node import Node                   # noqa: E402
 from sensor_msgs.msg import Image             # noqa: E402
 from rclpy.qos import qos_profile_sensor_data # noqa: E402
 from geometry_msgs.msg import Vector3         # noqa: E402
+from std_msgs.msg import Bool                 # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -88,6 +89,11 @@ class LaneNode(Node):
         self.create_subscription(Image, cfg["topics"]["camera"], self._image_cb,
                                  qos_profile_sensor_data)
         self.pub = self.create_publisher(Vector3, cfg["topics"]["lane_error"], 10)
+        # Bozuk yol / yol calismasi (26 Kasim): kendi seridimizde koyu parcalar -> True
+        self.bozuk = serit_kusbakisi.BozukYol()
+        self.bozuk_pub = self.create_publisher(
+            Bool, cfg["topics"].get("road_damage", "/autotrack/road_damage"), 10)
+        self.bozuk_son = False
         self.last_warning = ""
         self.get_logger().info("Serit dugumu basladi: %s -> %s"
                                % (cfg["topics"]["camera"], cfg["topics"]["lane_error"]))
@@ -108,6 +114,16 @@ class LaneNode(Node):
             self._warn_once(err)
             return                                  # mesaj gitmezse karar dugumu yavaslar/durur
         self.pub.publish(Vector3(x=res[0], y=res[1], z=float(res[2])))
+        if _YONTEM["ad"] == "kusbakisi":
+            try:
+                var = self.bozuk.guncelle(serit_kusbakisi.bozuk_oran())
+            except Exception as e:                  # bozuk yol hatasi serit yayinini bozmasin
+                self._warn_once("Bozuk yol olcumunde hata: %r" % (e,))
+                var = False
+            self.bozuk_pub.publish(Bool(data=bool(var)))
+            if var != self.bozuk_son:
+                self.get_logger().info("Bozuk yol: %s" % ("GORULDU" if var else "bitti"))
+                self.bozuk_son = var
 
 
 def main():

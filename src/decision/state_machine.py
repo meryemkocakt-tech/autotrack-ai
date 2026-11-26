@@ -62,6 +62,12 @@ PARAMS = {
     "AVOID_ABORT_M": 0.3,
     "AVOID_STOP_M": 0.35,
     "AVOID_NEED_LINES": 2,
+    # Bozuk yol / yol calismasi (26 Kasim, ekip karari): kamera kendi seridimizde koyu parcalar
+    # gorunce (lane_node, /autotrack/road_damage) arac sagdaki 3. serite gecer, DAMAGE_PASS_M
+    # yol sonra kendi seridine doner. Sag serit LiDAR'a gore doluysa gecmez, yavaslar (FR-08).
+    "ENABLE_DAMAGE_AVOID": False,
+    "DAMAGE_PASS_M": 2.6,        # gecis basindan donuse kadar yol (pistte olculup ayarlanacak)
+    "DAMAGE_NEED_SIDE_FREE": True,
 
     # Tespitler (Meryem Betul). Goruntu 896x512 piksel (ZED).
     "MIN_SCORE": 0.70,           # bundan az eminse yok say
@@ -155,6 +161,7 @@ class Inputs:
     obstacle_valid: bool = True            # olcum guvenilir mi
     side_lane_free: bool = False           # yan serit bos mu
     at_intersection: bool = False          # kavsaga gelindi mi (Sevval, FR-18)
+    road_damage: bool = False              # kamera onde bozuk yol goruyor mu (26 Kasim)
     remote_stop: Optional[str] = None      # Driver Station durdurdu mu; doluysa sebep yazisi
     detections: List[Detection] = field(default_factory=list)
 
@@ -199,6 +206,7 @@ class DecisionFSM:
         self.road_work_until = -1.0
         # Sollama (FR-23/24)
         self.avoid_phase = None          # None | "gecis" (yan serite/yan seritte) | "donus"
+        self.avoid_mode = None           # "engel" (LiDAR) | "bozuk" (kamera, bozuk yol)
         self.avoid_dist = 0.0            # bu evrede gidilen yol (m), hiz x zaman
         self.avoid_close_since = None
         self._last_t = None
@@ -439,8 +447,9 @@ class DecisionFSM:
 
         # 4) Engelden kacis
         if avoid:
-            why = ("sollama: yan seride geciliyor" if self.avoid_phase == "gecis"
-                   else "sollama: kendi seridine donuluyor")
+            ne = "bozuk yol" if self.avoid_mode == "bozuk" else "sollama"
+            why = ("%s: yan seride geciliyor" % ne if self.avoid_phase == "gecis"
+                   else "%s: kendi seridine donuluyor" % ne)
             return self._set(AVOID_OBSTACLE, p["SPEED_AVOID"],
                              [why, "%.1f m" % self.avoid_dist])
 
@@ -456,6 +465,8 @@ class DecisionFSM:
             slow_reasons.append("hiz siniri levhasi")
         if lane_lost_for >= p["LANE_LOST_SLOW"]:
             slow_reasons.append("serit kayip (%.1f sn)" % lane_lost_for)
+        if inp.road_damage:
+            slow_reasons.append("bozuk yol")      # gecemiyorsa yavas gec (FR-08)
         if slow_reasons:
             return self._set(SLOW_DOWN, p["SPEED_SLOW"], slow_reasons + self._pending_note())
 
@@ -480,6 +491,14 @@ class DecisionFSM:
         d = inp.obstacle_m if (inp.obstacle_m is not None and inp.obstacle_valid) else None
 
         if self.avoid_phase is None:
+            # Bozuk yol: kamera gordu (lane_node zaten birkac kare onayladi)
+            if (p["ENABLE_DAMAGE_AVOID"] and inp.road_damage and lane_lost_for == 0.0
+                    and (inp.line_count or 0) >= p["AVOID_NEED_LINES"]
+                    and (inp.side_lane_free or not p["DAMAGE_NEED_SIDE_FREE"])):
+                self.avoid_phase, self.avoid_dist, self.avoid_mode = "gecis", 0.0, "bozuk"
+                self.avoid_close_since = None
+                self._lane_cmd = "start"
+                return True
             if not p["ENABLE_AVOID"] or d is None or d <= 0.0 or d >= p["AVOID_START_M"]:
                 self.avoid_close_since = None
                 return False
@@ -491,7 +510,7 @@ class DecisionFSM:
                      and (inp.line_count or 0) >= p["AVOID_NEED_LINES"])
             if not ready:
                 return False
-            self.avoid_phase, self.avoid_dist = "gecis", 0.0
+            self.avoid_phase, self.avoid_dist, self.avoid_mode = "gecis", 0.0, "engel"
             self.avoid_close_since = None
             self._lane_cmd = "start"
             return True
@@ -500,10 +519,12 @@ class DecisionFSM:
         if self._last_t is not None and t > self._last_t:
             self.avoid_dist += self._last_speed * (t - self._last_t)
         if self.avoid_phase == "gecis":
-            if self.avoid_dist < p["AVOID_ABORT_M"] and not inp.side_lane_free:
+            if (self.avoid_mode == "engel" and self.avoid_dist < p["AVOID_ABORT_M"]
+                    and not inp.side_lane_free):
                 self._avoid_cancel()
                 return False
-            if self.avoid_dist >= p["AVOID_PASS_M"]:
+            gec = p["DAMAGE_PASS_M"] if self.avoid_mode == "bozuk" else p["AVOID_PASS_M"]
+            if self.avoid_dist >= gec:
                 self.avoid_phase, self.avoid_dist = "donus", 0.0
                 self._lane_cmd = "back"
         elif self.avoid_phase == "donus" and self.avoid_dist >= p["AVOID_RETURN_M"]:

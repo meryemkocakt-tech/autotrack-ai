@@ -101,6 +101,49 @@ class TestEngel(unittest.TestCase):
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.4, side_lane_free=False).state, STOP)
 
 
+class TestBozukYol(unittest.TestCase):
+    """26 Kasim: bozuk yol + yol calismasi tek bolge; kamera gorunce sag serite gecilir."""
+
+    def test_acikken_sag_serite_gecer(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
+        self.assertEqual(k.state, AVOID_OBSTACLE)
+        self.assertEqual(k.lane_cmd, "start")
+        self.assertIn("bozuk yol", k.reasons[0])
+
+    def test_sag_serit_doluysa_yavaslar_gecmez(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=False, obstacle_m=10.0)
+        self.assertEqual(k.state, SLOW_DOWN)
+        self.assertIn("bozuk yol", k.reasons)
+
+    def test_kapaliyken_sadece_yavaslar(self):
+        fsm = started_fsm()
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
+        self.assertEqual(k.state, SLOW_DOWN)
+
+    def test_tek_cizgide_gecise_baslamaz(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0, line_count=1)
+        self.assertEqual(k.state, SLOW_DOWN)
+
+    def test_yol_bitince_doner_ve_biter(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True, DAMAGE_PASS_M=1.0, AVOID_RETURN_M=1.0,
+                          SPEED_AVOID=0.25)
+        step(fsm, 1.0, road_damage=True, side_lane_free=True, obstacle_m=10.0)
+        komutlar, t = [], 1.0
+        while t < 20:
+            t += 0.05
+            k = step(fsm, t, side_lane_free=True, obstacle_m=10.0)
+            if k.lane_cmd:
+                komutlar.append(k.lane_cmd)
+            if k.state == DRIVE:
+                break
+        self.assertEqual(komutlar, ["back"])
+        self.assertEqual(k.state, DRIVE)
+        self.assertAlmostEqual(t, 1.0 + 2.0 / 0.25, delta=0.3)
+
+
 class TestIsik(unittest.TestCase):
 
     def test_09_kirmizida_durur_yesilde_gider(self):

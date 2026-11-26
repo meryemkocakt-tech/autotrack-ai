@@ -63,6 +63,13 @@ AYAR = {
     # (duz yolda zikzak). Arac seridin icindeyken gercek cizgiler en altta aracin en az
     # ~12 cm yaninda olur; tam onunde baslayan "cizgi" parlamadir ve elenir.
     "orta_yasak_cm": 12.0,
+    # Bozuk yol / yol calismasi (26 Kasim): kendi seridimizde, cizgilerden 8 cm icerde, en alttan
+    # bozuk_bakis_cm ileriye kadar zeminden belirgin koyu (medyanin bozuk_koyu kati altinda) alan orani.
+    # Pist kareleri: bozuk yol 1 m'de %12-13; normal pist (duz, viraj, zebra, parlama) < %3.
+    "bozuk_bakis_cm": 128.0,  # kusbakisinin sonuna kadar (150 cm)
+    "bozuk_koyu": 0.55,
+    "bozuk_esik": 4.0,       # % : bozuk yol 1 m %11, 1,5 m %1,3; normal pist en cok %0,7
+    "bozuk_kare": 3,         # ust uste bu kadar kare aday olunca "bozuk yol var" (15 fps ~0,2 s)
 }
 
 # Eski algilamanin 17 Kasim canli testinden gelen olcum duzeltmesi (ham cm -> gercek cm).
@@ -376,6 +383,7 @@ def olc(img, takip=None):
     if img.ndim == 3 and img.shape[2] == 4:
         img = img[:, :, :3]
     bev, gecerli = kusbakisi(np.ascontiguousarray(img))
+    t._son_bev = (bev, gecerli)
     m = bant_maskesi(bev, gecerli)
     r = t.guncelle(m)
     if r is None:
@@ -393,6 +401,43 @@ def olc(img, takip=None):
     t.red = 0
     t.son = (merkez, aci, n)
     return _cikis(merkez, aci, n)
+
+
+def bozuk_oran(takip=None):
+    """Son olc() karesinde kendi seridimizdeki koyu (bozuk yol) alanin orani, %.
+    Serit hic bilinmiyorsa aracin onundeki bir serit genisligine bakar."""
+    t = takip or _TAKIP
+    son = getattr(t, "_son_bev", None)
+    if son is None:
+        return 0.0
+    bev, gecerli = son
+    gray = cv2.cvtColor(bev, cv2.COLOR_BGR2GRAY)
+    h, w = gray.shape
+    yari = AYAR["serit_cm"] / 2
+    sol = t.sol if t.sol is not None else -yari
+    sag = t.sag if t.sag is not None else yari
+    c1, c2 = int(max(0, _col(sol + 8))), int(min(w, _col(sag - 8)))
+    r1 = int(max(0, (AYAR["y_max"] - (AYAR["y_min"] + AYAR["bozuk_bakis_cm"])) * AYAR["px_cm"]))
+    if c2 <= c1:
+        return 0.0
+    bolge = cv2.erode(gecerli, np.ones((7, 7), np.uint8))[r1:, c1:c2] > 0
+    if np.count_nonzero(bolge) < 200:
+        return 0.0
+    g = gray[r1:, c1:c2]
+    med = float(np.median(g[bolge]))
+    koyu = bolge & (g < AYAR["bozuk_koyu"] * med)
+    return 100.0 * np.count_nonzero(koyu) / np.count_nonzero(bolge)
+
+
+class BozukYol:
+    """Ust uste bozuk_kare kare bozuk_esik'i asarsa True. Tek karelik golge/el tetiklemez."""
+
+    def __init__(self):
+        self.say = 0
+
+    def guncelle(self, oran):
+        self.say = self.say + 1 if oran >= AYAR["bozuk_esik"] else 0
+        return self.say >= AYAR["bozuk_kare"]
 
 
 def _cikis(merkez_cm, aci, n):

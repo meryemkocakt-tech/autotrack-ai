@@ -23,6 +23,7 @@ topics:
   drive_raw: /drive_raw
   drive: /drive
   ds_control: /autotrack/ds_control   # Driver Station -> karar dugumu (0-3, decision_core.py)
+  road_damage: /autotrack/road_damage # lane_node -> karar: onde bozuk yol (std_msgs/Bool, 26 Kasim)
 
 # ---------------------------------------------------------------------------
 # Esma: PID direksiyon (src/control/pid_controller.py)
@@ -88,11 +89,16 @@ decision:
   AVOID_ABORT_M: 0.3       # gecisin ilk 30 cm'sinde yan serit dolarsa vazgec, dur
   AVOID_STOP_M: 0.35       # sollarken onde bundan yakin engel: dur
   AVOID_NEED_LINES: 2      # sadece iki cizgi gorulurken (duz yol) sollamaya basla
+  # Bozuk yol + yol calismasi (26 Kasim ekip karari): kamera kendi seridimizde siyah parcalar
+  # gorunce sag (3.) serite gec, DAMAGE_PASS_M sonra kendi seridine don. Sag serit doluysa yavasla.
+  ENABLE_DAMAGE_AVOID: true
+  DAMAGE_PASS_M: 2.6       # pistte: gec donuyorsa azalt, bozuk yola giriyorsa artir
+  DAMAGE_NEED_SIDE_FREE: true   # LiDAR sag seridi hep dolu goruyorsa false yap
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
   # CLOSE_H: kutu en az bu kadar piksel yuksekse "yakin". 1280x720'den 512/720 oraniyla
   # cevrildi; Betul'le arac uzerinde kontrol edilecek.
-  CLOSE_H_STOP_SIGN: 85
+  CLOSE_H_STOP_SIGN: 45       # 26 Kasim pist: levha ~1 m'de 47 px; 85 ile ancak ~55 cm'de tepki veriyordu
   CLOSE_H_LIGHT: 57
   CLOSE_H_PEDESTRIAN: 142
   CLOSE_H_CROSSING_SIGN: 71
@@ -151,6 +157,7 @@ lane:
   parlaklik_esik: 28       # bant secilmiyorsa (karanlik) dusur, leke seciliyorsa artir
   unut_kare: 15            # bu kadar kare serit yoksa takip unutulur (~1 sn)
   orta_yasak_cm: 12.0      # 26 Kasim: aracin tam onunde (+-12 cm) baslayan "cizgi" tavan lambasi parlamasi
+  bozuk_esik: 4.0          # % koyu alan: bozuk yol 1 m'de %11; normal pist en cok %3
 obstacle:
   yan_taraf: sag           # yan serit pistte SAGDA (decision.AVOID_SIDE ile ayni)
   serit_en_m: 0.64         # yan serit 62,5 / normal 65,5 cm
@@ -166,7 +173,7 @@ obstacle:
 lane_offset:
   enabled: true
   width: 0.64              # iki serit ortasi arasi (65,5 + 62,5) / 2
-  duration: 2.0            # s: hedefin kayma suresi
+  duration: 1.5            # s: hedefin kayma suresi (26 Kasim: bozuk yol 1,3 m onde goruluyor, 2,0 gec kaliyordu)
   jump_tol: 0.15           # serit kodu yan serite kilitlenince olcum bu toleransla width kadar atlar
 
 # ---------------------------------------------------------------------------

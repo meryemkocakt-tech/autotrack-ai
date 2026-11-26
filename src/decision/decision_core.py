@@ -110,6 +110,7 @@ class DecisionCore:
         self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
         self.detections = None      # (t, [Detection, ...])
         self.intersection = None    # (t, bool)  FR-18, Sevval
+        self.road_damage = None     # (t, bool)  bozuk yol (lane_node, 26 Kasim)
         self.ds = None              # (t, deger)  Driver Station, yukaridaki 0-3
         self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
         self.odom = None            # (t, olculen hiz m/s)
@@ -144,6 +145,9 @@ class DecisionCore:
 
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
+
+    def on_road_damage(self, t: float, seen: bool) -> None:
+        self.road_damage = (t, bool(seen))
 
     def on_odom(self, t: float, speed_mps: float) -> None:
         if _ok(speed_mps):
@@ -225,6 +229,10 @@ class DecisionCore:
                     and t - self.intersection[0] <= p["INTERSECTION_TIMEOUT"]
                     and self.intersection[1])
 
+        damage = (self.road_damage is not None
+                  and t - self.road_damage[0] <= p["LANE_TIMEOUT"]
+                  and self.road_damage[1])
+
         ds_start, ds_stop = self._ds_step(t)
 
         decision = self.fsm.update(Inputs(
@@ -237,6 +245,7 @@ class DecisionCore:
             obstacle_valid=obstacle_valid,
             side_lane_free=side_free,
             at_intersection=at_inter,
+            road_damage=damage,
             detections=dets,
         ))
         self.start_pressed = False

@@ -60,7 +60,10 @@ class SeritOlcer:
         return lat, aci, 2
 
 
-def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=None):
+def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=None,
+        bozuk_x=None, bozuk_boy=0.8):
+    """bozuk_x verilirse kutu yerine kendi seridimizde [bozuk_x, bozuk_x+bozuk_boy] bozuk yol var:
+    kamera aracin 0,2-1,2 m onunde ve arac kendi seridindeyken onu gorur (26 Kasim kareleri)."""
     cfg = cfg or load_config()
     dp = dict(cfg["decision"])
     dp.update(ENABLE_AVOID=True, SPEED_AVOID=0.25, SPEED_DRIVE=0.30)
@@ -88,8 +91,12 @@ def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=Non
             ly = a.y + LIDAR_ON * math.sin(a.yaw)
             ileri = kutu_x - lx
             koridor = abs(ly - 0.0) < 0.20 + 0.15
-            d = ileri if (koridor and ileri > 0.15) else 10.0
+            d = ileri if (koridor and ileri > 0.15 and bozuk_x is None) else 10.0
             core.on_obstacle(t, d, True, yan_bos)
+            if bozuk_x is not None:
+                on = a.x + TAMPON
+                gor = abs(a.y) < 0.25 and bozuk_x - 1.3 < on < bozuk_x + bozuk_boy - 0.2
+                core.on_road_damage(t, gor)
             c = core.step(t)
             kayit["durum"].add(c.state)
             cmd_v, cmd_s = (c.speed or 0.0), c.steering
@@ -99,7 +106,10 @@ def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=Non
         # carpisma: aracin dikdortgeni kutuyla kesisiyor mu (yaw kucuk, eksene hizali yaklasim)
         on, arka = a.x + TAMPON, a.x + ARKA
         ust, alt = a.y + YARI_EN, a.y - YARI_EN
-        if on > kutu_x and arka < kutu_x + kutu_boy:
+        if bozuk_x is not None:
+            if on > bozuk_x and arka < bozuk_x + bozuk_boy and alt < 0.25 and ust > -0.25:
+                kayit["carpti"] = True                  # tekerlek bozuk yola girdi
+        elif on > kutu_x and arka < kutu_x + kutu_boy:
             bosluk = alt - 0.15               # kutu y in [-0.15, 0.15]
             kayit["min_bosluk"] = min(kayit["min_bosluk"], abs(bosluk) if bosluk > 0 else
                                       (-0.15 - ust if ust < -0.15 else -1))
@@ -134,6 +144,14 @@ class TestSollama(unittest.TestCase):
         k = kos(fsm_ek={"ENABLE_AVOID": False}, sure=25.0)
         self.assertNotIn(AVOID_OBSTACLE, k["durum"])
         self.assertFalse(k["carpti"])
+
+    def test_bozuk_yolu_sag_seritten_gecer_ve_doner(self):
+        k = kos(bozuk_x=4.0, fsm_ek={"ENABLE_DAMAGE_AVOID": True, "ENABLE_AVOID": False})
+        self.assertIn(AVOID_OBSTACLE, k["durum"])
+        self.assertFalse(k["carpti"], k)                 # bozuk alana girmedi
+        self.assertLess(k["max_sag"], -0.45, k)
+        self.assertLess(abs(k["son_y"]), 0.10, k)        # kendi seridine dondu
+        self.assertGreater(k["x"], 6.0)
 
 
 if __name__ == "__main__":

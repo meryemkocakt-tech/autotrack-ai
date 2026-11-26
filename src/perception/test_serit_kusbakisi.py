@@ -220,6 +220,25 @@ class TestGercekKareler(unittest.TestCase):
                 if x is not None:
                     self.assertGreaterEqual(abs(x), K.AYAR["orta_yasak_cm"], ad)
 
+    def test_bozuk_yol_gorulur(self):
+        """26 Kasim: siyah parcalar (bozuk yol / yol calismasi) 1 m'de belirgin."""
+        t = K.SeritTakip()
+        K.olc(self.oku("kare8_bozuk_yol_100cm.png"), t)
+        self.assertGreater(K.bozuk_oran(t), 2 * K.AYAR["bozuk_esik"])
+
+    def test_normal_pistte_bozuk_yol_yok(self):
+        for ad in ("kare1_duz.png", "kare2_viraj2_giris.png", "kare3_yan_serit.png",
+                   "kare4_viraj2_orta.png", "kare5_zebra.png", "kare6_parlama_16s.jpg",
+                   "kare7_parlama_18s.jpg"):
+            t = K.SeritTakip()
+            K.olc(self.oku(ad), t)
+            self.assertLess(K.bozuk_oran(t), K.AYAR["bozuk_esik"], ad)
+
+    def test_bozuk_yol_onayi_ust_uste_kare_ister(self):
+        b = K.BozukYol()
+        sonuc = [b.guncelle(x) for x in (10, 10, 0, 10, 10, 10)]
+        self.assertEqual(sonuc, [False, False, False, False, False, True])
+
 
 if __name__ == "__main__":
     unittest.main()
