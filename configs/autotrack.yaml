@@ -112,6 +112,9 @@ decision_core:
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
   MOTOR_MIN_SPEED: 0.20     # verilen hiz bunun altindaysa arac yurumuyor: integral biriktirmez (23 Kasim)
   USE_ODOM: false           # VESC dusuk hizda yanlis olcuyor (24 Kasim, Esma); integral karari hiz komutu + RB ile
+  ENABLE_CLOSE_LATCH: true  # yakindaki engel bir anda "yok" olursa dur, yeniden Enable bekle (26 Kasim)
+  CLOSE_LATCH_M: 0.35       # engel bundan yakinken...
+  LATCH_FAR_M: 1.0          # ...sonraki olcum bundan uzaksa kilit
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)
 telemetry:
