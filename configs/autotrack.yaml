@@ -168,11 +168,14 @@ lane_offset:
 # ---------------------------------------------------------------------------
 # Sevval: bozuk yol gecisi (src/decision/bozuk_yol_gecisi.py, FR-24, 27 Kasim)
 # Bozuk yolu gorunce saga (yan serite) gecer, donus_mesafe_m sonra kendi seridine doner.
-# Kaydirma miktari ve suresi yukaridaki lane_offset'ten gelir.
+# Kayma SUREYE degil gidilen YOLA baglidir (arac 0,3 komutunda ~0,9 m/s gidiyor).
+# Kayma genisligi lane_offset.width'ten gelir; lane_offset.duration burada kullanilmaz.
 # false -> hic calismaz, arac eskisi gibi surer.
 # ---------------------------------------------------------------------------
 bozuk_yol_gecisi:
   enabled: false
+  gecis_mesafe_m: 0.9      # saga kayma bu kadar yolda biter (yama ~1,2 m onde gorulur)
+  donus_gecis_mesafe_m: 1.1  # sola donus bu kadar yolda biter
   donus_mesafe_m: 2.2      # ~1,2 m onde gorulur + 0,44 bozuk bolge + 0,56 arac boyu
   sag_serit_sart: true     # kamera sagda serit gormeden gecme (26 Kasim duvar olayi)
   yedek_hiz_mps: 0.9       # odometri yoksa yol bu hizla tahmin edilir (26 Kasim LiDAR: ~0,9-1,0)

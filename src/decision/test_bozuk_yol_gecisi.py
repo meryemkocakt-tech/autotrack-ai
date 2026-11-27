@@ -3,6 +3,7 @@ Bozuk yol gecisi testleri (ROS gerektirmez). Calistirmak icin (bu klasorde):
     python3 test_bozuk_yol_gecisi.py
 """
 
+import math
 import os
 import sys
 import unittest
@@ -118,6 +119,31 @@ class TestBozukYolGecisi(unittest.TestCase):
         g = yeni()
         r = surus(g, 0, 1, hiz=0.0, bozuk=lambda t: True)
         self.assertTrue(all(s is None for _, s, _ in r))
+
+    def test_10c_kayma_hizdan_bagimsiz_yola_bagli(self):
+        """0,9 m'lik gecis hiz 0,3 de olsa 0,9 da olsa ~0,9 m yolda biter."""
+        for hiz in (0.3, 0.9):
+            g = yeni(gecis_mesafe_m=0.9)
+            surus(g, 0, 0.05, hiz=hiz, bozuk=lambda t: True)
+            t = 0.05
+            while g.yol < 0.45:
+                t = round(t + DT, 6)
+                surus(g, t - DT, t, hiz=hiz)
+            beklenen = 0.64 * (0.5 - 0.5 * math.cos(math.pi * g.yol / 0.9))
+            self.assertAlmostEqual(g.kayma_m, beklenen, delta=0.005)  # sadece yola bagli
+            while g.yol < 0.95:
+                t = round(t + DT, 6)
+                surus(g, t - DT, t, hiz=hiz)
+            self.assertAlmostEqual(g.kayma_m, 0.64, delta=0.01)
+
+    def test_10d_dururken_kayma_donar(self):
+        g = yeni(gecis_mesafe_m=0.9)
+        surus(g, 0, 0.5, bozuk=lambda t: t < 0.2)      # ~0,4 m: kaymanin ortasi
+        k = g.kayma_m
+        surus(g, 0.5, 2.5, hiz=0.0)                     # 2 sn levhada bekle
+        self.assertAlmostEqual(g.kayma_m, k, places=6)
+        self.assertGreater(k, 0.1)
+        self.assertLess(k, 0.6)
 
     def test_10_gecersiz_ayar_reddedilir(self):
         with self.assertRaises(ValueError):
