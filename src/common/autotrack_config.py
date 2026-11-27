@@ -26,7 +26,7 @@ def load_config(path=None) -> dict:
     # Bos birakilan bolumler sozluk olsun
     for key in ("topics", "pid", "speed_limiter", "joystick", "decision",
                 "decision_core", "telemetry", "lane", "obstacle", "detector",
-                "driver_station"):
+                "driver_station", "lane_offset", "bozuk_yol_gecisi"):
         if cfg.get(key) is None:
             cfg[key] = {}
     return cfg

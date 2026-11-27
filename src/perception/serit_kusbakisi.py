@@ -456,11 +456,28 @@ def sag_serit_var(takip=None):
         return False
     # 3. seridin dis cizgisi bir serit genisligi saginda aranir (dar pencere: sag cizgiye yakin
     # catal/parca secilmesin). Cizgi uzakta baslayip capraz gelebilir; en alta uzatilmis konumu kontrol edilir.
-    iz = _cizgi_izle(m, t.sag + AYAR["serit_cm"] - 2.5, AYAR["takip_yari_cm"])
-    if iz is None:
-        return False
-    fark = _x_at(_uydur(*iz), AYAR["y_min"]) - t.sag
-    return AYAR["sag_serit_min_cm"] <= fark <= AYAR["sag_serit_max_cm"]
+    # 27 Kasim (Sevval, 26 Kasim 18:27 kaydi): bozuk yolun oldugu yerde dis cizgi kusbakisinda
+    # sag cizginin ~30-40 cm sagindaydi ve en altta yan seridin capraz girisi sag cizgiye
+    # yaklasiyordu. Eski kontrol sag + serit_cm (~65 cm) +-14 cm'de arayip mesafeyi en altta
+    # (y_min) olctugu icin hic bulamiyordu. Simdi: pencere min..max araliginda kaydirilarak
+    # aranir; mesafe, bulunan noktalarla ayni yukseklikteki sag cizgiye gore (ortanca) olculur.
+    cizgiler = getattr(t, "_son_cizgiler", (None, None))
+    sag_f = cizgiler[1][0] if cizgiler and cizgiler[1] is not None else None
+    bas, son = AYAR["sag_serit_min_cm"], AYAR["sag_serit_max_cm"]
+    yari = AYAR["takip_yari_cm"]
+    x = bas + yari
+    while x - yari < son:
+        iz = _cizgi_izle(m, t.sag + x, yari)
+        if iz is not None:
+            ys, xs = iz
+            if sag_f is not None:
+                fark = float(np.median(xs - np.polyval(sag_f, ys)))
+            else:
+                fark = _x_at(_uydur(*iz), AYAR["y_min"]) - t.sag
+            if bas <= fark <= son:
+                return True
+        x += yari
+    return False
 
 
 class BozukYol:

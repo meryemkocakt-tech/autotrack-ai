@@ -166,6 +166,18 @@ lane_offset:
   jump_tol: 0.15           # serit kodu yan serite kilitlenince olcum bu toleransla width kadar atlar
 
 # ---------------------------------------------------------------------------
+# Sevval: bozuk yol gecisi (src/decision/bozuk_yol_gecisi.py, FR-24, 27 Kasim)
+# Bozuk yolu gorunce saga (yan serite) gecer, donus_mesafe_m sonra kendi seridine doner.
+# Kaydirma miktari ve suresi yukaridaki lane_offset'ten gelir.
+# false -> hic calismaz, arac eskisi gibi surer.
+# ---------------------------------------------------------------------------
+bozuk_yol_gecisi:
+  enabled: false
+  donus_mesafe_m: 2.2      # ~1,2 m onde gorulur + 0,44 bozuk bolge + 0,56 arac boyu
+  sag_serit_sart: true     # kamera sagda serit gormeden gecme (26 Kasim duvar olayi)
+  yedek_hiz_mps: 0.9       # odometri yoksa yol bu hizla tahmin edilir (26 Kasim LiDAR: ~0,9-1,0)
+
+# ---------------------------------------------------------------------------
 # Meryem Betul: taniyici (src/perception/detector_node.py)
 # ---------------------------------------------------------------------------
 detector:

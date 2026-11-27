@@ -32,7 +32,9 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional
 
-from state_machine import DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE
+from state_machine import (DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE,
+                           DRIVE, SLOW_DOWN, AVOID_OBSTACLE)
+from bozuk_yol_gecisi import BozukYolGecisi
 
 
 CORE_PARAMS = {
@@ -85,12 +87,15 @@ def _ok(x) -> bool:
 
 
 class DecisionCore:
-    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None):
+    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None,
+                 bozuk_yol: Optional[BozukYolGecisi] = None):
         """
         pid: Esma'nin PIDController'i (compute(error, cizgi_sayisi, current_time) ve reset()).
+        bozuk_yol: Sevval'in bozuk yol gecisi (verilmezse kapali olani kullanilir).
         """
         self.pid = pid
         self.fsm = fsm or DecisionFSM()
+        self.bozuk_yol = bozuk_yol or BozukYolGecisi()
         self.p = dict(CORE_PARAMS)
         if params:
             self.p.update(params)
@@ -140,6 +145,13 @@ class DecisionCore:
     def on_odom(self, t: float, speed_mps: float) -> None:
         if _ok(speed_mps):
             self.odom = (t, float(speed_mps))
+        self.bozuk_yol.on_odom(t, speed_mps)
+
+    def on_road_damage(self, t: float, var: bool) -> None:
+        self.bozuk_yol.on_road_damage(t, var)
+
+    def on_right_lane(self, t: float, var: bool) -> None:
+        self.bozuk_yol.on_right_lane(t, var)
 
     def _moving(self, t: float) -> bool:
         """PID integrali biriksin mi: arac hareket ediyorsa ya da hizi bilinmiyorsa evet."""
@@ -234,26 +246,40 @@ class DecisionCore:
         self.start_pressed = False
         reasons = decision.reasons + extra
 
+        # Bozuk yol gecisi (Sevval, yaml bozuk_yol_gecisi.enabled). Kapaliyken hicbir sey yapmaz.
+        state = decision.state
+        normal = state in (DRIVE, SLOW_DOWN)
+        if state == MANUAL_OVERRIDE:
+            self.bozuk_yol.reset()          # surucu aldi: gecisi birak
+        else:
+            gecis = self.bozuk_yol.adim(t, normal, bool(decision.speed) and decision.speed > 0)
+            if gecis is not None:
+                reasons = [gecis] + reasons
+                if normal:
+                    state = AVOID_OBSTACLE  # lane_node bunu gorunce serit degisimi moduna gecer
+
         # Manuel: komut yazma, joystick suruyor.
-        if decision.state == MANUAL_OVERRIDE:
+        if state == MANUAL_OVERRIDE:
             self.pid.reset()
-            return Command(decision.state, None, 0.0, False, reasons)
+            return Command(state, None, 0.0, False, reasons)
 
         # Duruyorsa direksiyonu duz tut.
         if not decision.speed:
             self.pid.reset()
-            return Command(decision.state, 0.0, 0.0, True, reasons)
+            return Command(state, 0.0, 0.0, True, reasons)
 
         # Kavsakta donus (FR-18): direksiyonu durum makinesi belirler.
         if decision.steering_override is not None:
             self.pid.reset()
-            return Command(decision.state, decision.speed, float(decision.steering_override),
+            return Command(state, decision.speed, float(decision.steering_override),
                            True, reasons)
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
+        if lateral is not None:
+            lateral = self.bozuk_yol.hata(lateral, t)
         steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
                                     integrate=self._integrate_ok(t, decision.speed))
         if not _ok(steering):
             self.pid.reset()
-            return Command(decision.state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
-        return Command(decision.state, decision.speed, float(steering), True, reasons)
+            return Command(state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
+        return Command(state, decision.speed, float(steering), True, reasons)
