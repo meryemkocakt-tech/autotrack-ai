@@ -13,6 +13,8 @@ Meryem Nur'un telemetri CSV'sini (run_*.csv) okuyup bir surusun karnesini cikari
   5. Serit kayip bolumleri: ne zaman, kac saniye, oncesinde direksiyon ne durumdaydi
   6. Duruslar: sebebe gore sayi ve toplam sure; 0,5 sn'den kisa "titreme" duruslari
   7. Hiz/FPS: kamera, serit, taniyici FPS ve tespit gecikmesi (NFR-02)
+  8. Gorevler (NFR-09, 26 Kasim): STOP levhasi, engel, sagdan gecis / bozuk yol, kirmizi isik,
+     yaya; her olay icin basarili mi. Birden fazla surus verilirse gorev basina basari orani.
 
 Kullanim (ROS gerekmez, laptopta calisir):
   python3 analyze_run.py ~/autotrack_logs/run_2026-11-16_183549.csv
@@ -35,6 +37,18 @@ IN_LANE_M = 0.10          # bu kadar sapmanin altinda "seritte" sayilir
 CURVE_STEER = 0.15        # |direksiyon| bundan buyuk ve...
 CURVE_MIN_S = 0.8         # ...en az bu kadar surerse "viraj anı" sayilir
 SHORT_STOP_S = 0.5        # bundan kisa duruslar "titreme" (genelde yanlis alarm)
+LIDAR_TAMPON_M = 0.13     # LiDAR merkezi on tampondan bu kadar geride (26 Kasim olcumu)
+ENGEL_MIN_BOSLUK_M = 0.10 # durdugunda tampon-engel arasi bundan azsa basarisiz (carpma riski)
+DEVAM_S = 6.0             # durduktan sonra bu kadar icinde yeniden hareket etmeli
+BIRLESTIR_S = 2.0         # ayni manevra icinde bu kadardan kisa kesintiler tek olay sayilir
+
+# Gorev adi -> (karar sebebinde aranan yazi, durum)
+GOREVLER = OrderedDict([
+    ("STOP levhasi", ("dur levhasi", "STOP")),
+    ("Engelde durma", ("engel cok yakin", "STOP")),
+    ("Kirmizi isik", ("kirmizi", "STOP")),
+    ("Yaya (dur)", ("seritte yaya", "STOP")),
+])
 
 
 def _f(v):
@@ -77,6 +91,63 @@ def _segments(flags, times):
     if start is not None:
         segs.append((start, len(flags) - 1))
     return segs
+
+
+def _devam_etti(state, t, i_son, sure=DEVAM_S):
+    """i_son'dan sonra sure icinde arac tekrar hareket moduna gecti mi."""
+    j = i_son + 1
+    while j < len(state) and t[j] - t[i_son] <= sure:
+        if state[j] in ("DRIVE", "SLOW_DOWN", "AVOID_OBSTACLE", "ROAD_WORK", "TURN", "PARK"):
+            return True
+        j += 1
+    return False
+
+
+def gorevler(rows, t, state, manual):
+    """Karar sebeplerinden gorev olaylarini cikarir. Donus: {gorev: [olay, ...]}."""
+    reasons = [(r.get("reasons") or "") for r in rows]
+    obst = [_f(r.get("obstacle_m")) for r in rows]
+    out = OrderedDict((k, []) for k in list(GOREVLER) + ["Sagdan gecis", "Bozuk yol gecisi",
+                                                         "Bozuk yolda yavaslama", "Yaya gecidi yavaslama"])
+    for ad, (yazi, durum) in GOREVLER.items():
+        flags = [state[i] == durum and not manual[i] and yazi in reasons[i] for i in range(len(rows))]
+        for a, b in _segments(flags, t):
+            olay = {"bas_s": round(t[a], 1), "sure_s": round(t[b] - t[a], 1),
+                    "devam_etti": _devam_etti(state, t, b)}
+            basari = olay["devam_etti"]
+            if ad == "Engelde durma":
+                d = [obst[i] for i in range(a, b + 1) if obst[i] is not None and obst[i] > 0]
+                bosluk = (min(d) - LIDAR_TAMPON_M) if d else None
+                olay["tampon_bosluk_cm"] = round(100 * bosluk, 0) if bosluk is not None else None
+                basari = bosluk is not None and bosluk >= ENGEL_MIN_BOSLUK_M
+            olay["basarili"] = bool(basari)
+            out[ad].append(olay)
+    # Sagdan gecis / bozuk yol: AVOID_OBSTACLE bolumleri (kisa duruslarla bolunse de tek olay)
+    flags = [state[i] == "AVOID_OBSTACLE" and not manual[i] for i in range(len(rows))]
+    segs = _segments(flags, t)
+    birlesik = []
+    for a, b in segs:
+        if birlesik and t[a] - t[birlesik[-1][1]] <= BIRLESTIR_S:
+            birlesik[-1] = (birlesik[-1][0], b)
+        else:
+            birlesik.append((a, b))
+    for a, b in birlesik:
+        metin = " ".join(reasons[a:b + 1])
+        ad = "Bozuk yol gecisi" if "bozuk yol" in metin else "Sagdan gecis"
+        dondu = "donuluyor" in metin
+        kayip = any("serit kayip" in reasons[i] for i in range(a, b + 1))
+        sonra = _devam_etti(state, t, b, sure=1.0) and not any(
+            state[j] == "STOP" for j in range(b + 1, min(len(rows), b + 5)))
+        out[ad].append({"bas_s": round(t[a], 1), "sure_s": round(t[b] - t[a], 1),
+                        "geri_dondu": dondu, "serit_kayboldu": kayip,
+                        "basarili": dondu and not kayip and sonra})
+    for ad, yazi in (("Bozuk yolda yavaslama", "bozuk yol"), ("Yaya gecidi yavaslama", "yaya gecidi")):
+        flags = [state[i] == "SLOW_DOWN" and not manual[i] and yazi in reasons[i] for i in range(len(rows))]
+        for a, b in _segments(flags, t):
+            out[ad].append({"bas_s": round(t[a], 1), "sure_s": round(t[b] - t[a], 1),
+                            "basarili": not any(state[j] == "STOP" and "serit kayip" in reasons[j]
+                                                for j in range(a, min(len(rows), b + 5)))})
+    return out
 
 
 def analyze(path):
@@ -176,6 +247,7 @@ def analyze(path):
         return round(statistics.median(v), 1) if v else None
 
     odom_mv = [odom[i] for i in range(len(rows)) if moving[i] and odom[i] is not None]
+    gorev = gorevler(rows, t, state, manual)
 
     return {
         "dosya": path, "bos": False,
@@ -200,6 +272,7 @@ def analyze(path):
         "serit_fps": med("lane_fps"),
         "tespit_fps": med("detections_fps"),
         "tespit_gecikme_ms": med("detection_latency_ms"),
+        "gorevler": gorev,
     }
 
 
@@ -271,6 +344,15 @@ def print_report(r):
         print("  %-40s %4d kez, toplam %6.1f sn, kisa %d" % (k[:40], v["sayi"], v["toplam_s"], v["kisa"]))
     print("\nFPS (medyan): kamera %s, serit %s, taniyici %s; tespit gecikmesi %s ms"
           % (r["kamera_fps"], r["serit_fps"], r["tespit_fps"], r["tespit_gecikme_ms"]))
+    print("\nGorevler (NFR-09)")
+    for ad, olaylar in r["gorevler"].items():
+        if not olaylar:
+            continue
+        ok = sum(o["basarili"] for o in olaylar)
+        print("  %-24s %d/%d basarili" % (ad, ok, len(olaylar)))
+        for o in olaylar:
+            ek = ", ".join("%s=%s" % (k, v) for k, v in o.items() if k not in ("bas_s", "basarili"))
+            print("      %7.1f sn  %s  (%s)" % (o["bas_s"], "OK " if o["basarili"] else "HATA", ek))
     y = yorum(r)
     if y:
         print("\nYorum")
@@ -297,12 +379,32 @@ TABLE_ROWS = [
 ]
 
 
+def gorev_ozeti(results):
+    """Butun suruslerde gorev basina basarili/toplam. {gorev: (basarili, toplam)}"""
+    oz = OrderedDict()
+    for r in results:
+        for ad, olaylar in r.get("gorevler", {}).items():
+            b, n = oz.get(ad, (0, 0))
+            oz[ad] = (b + sum(o["basarili"] for o in olaylar), n + len(olaylar))
+    return OrderedDict((k, v) for k, v in oz.items() if v[1])
+
+
 def markdown(results):
     names = [r["dosya"].replace("\\", "/").split("/")[-1].replace(".csv", "") for r in results]
     lines = ["| Ölçüt | " + " | ".join(names) + " |",
              "|---|" + "---|" * len(names)]
     for label, key in TABLE_ROWS:
         lines.append("| %s | %s |" % (label, " | ".join(str(r.get(key, "")) for r in results)))
+    oz = gorev_ozeti(results)
+    if oz:
+        lines += ["", "| Görev | " + " | ".join(names) + " | Toplam | Başarı (%) |",
+                  "|---|" + "---|" * (len(names) + 2)]
+        for ad, (b, n) in oz.items():
+            hucre = []
+            for r in results:
+                ol = r.get("gorevler", {}).get(ad, [])
+                hucre.append("%d/%d" % (sum(o["basarili"] for o in ol), len(ol)) if ol else "-")
+            lines.append("| %s | %s | %d/%d | %.0f |" % (ad, " | ".join(hucre), b, n, _pct(b, n)))
     return "\n".join(lines) + "\n"
 
 
@@ -317,6 +419,9 @@ def main():
     ok = [r for r in results if not r["bos"]]
     if len(ok) > 1:
         print(markdown(ok))
+        print("Gorev basina basari (butun suruslar):")
+        for ad, (b, n) in gorev_ozeti(ok).items():
+            print("  %-24s %d/%d  (%%%.0f)" % (ad, b, n, _pct(b, n)))
     if a.md and ok:
         with open(a.md, "w", encoding="utf-8") as f:
             f.write(markdown(ok))
