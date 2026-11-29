@@ -46,7 +46,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "decision"))
 from pid_controller import PIDController   # noqa: E402
 from curve_speed import CurveSpeed         # noqa: E402  (FR-19 virajda yavaslama)
 
-WHEELBASE = 0.25
+WHEELBASE = 0.35          # m, olculen (23 Kasim; eski tahmin 0.25)
 STEER_LEFT_MAX = 0.31      # rad, olculen
 STEER_RIGHT_MAX = 0.26     # rad, olculen (saga daha zayif)
 LANE_WIDTH = 0.675         # m, bant ortasindan bant ortasina
@@ -107,14 +107,22 @@ class Track:
 def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
              direction="sol", lookahead=0.35, delay=0.10, lane_hz=15.0, ctrl_hz=20.0,
              noise_lat=0.01, noise_head=0.03, servo_tau=0.10, laps=1.0, seed=1,
-             lat_ahead=0.0, csv_path=None, curve=None):
+             lat_ahead=0.0, csv_path=None, curve=None, pid_kwargs=None,
+             spike_prob=0.0, spike_size=0.15, start_offset=0.0, straight=2.0,
+             dropout_prob=0.0):
     """
     Bir (veya birkac) tur surer. direction: "sol" = virajlar sola, "sag" = saga.
     Sonuc sozlugu: tamamlandi mi, en buyuk sapma, RMS, direksiyon sinirda gecen oran...
     curve: CurveSpeed verilirse hiz speed_limiter_node'daki gibi virajda duser (FR-19).
+    pid_kwargs: PIDController'a ek ayarlar (d_tau, d_jump, d_max ...).
+    spike_prob / spike_size: serit olcumunde ani ziplama (24 Kasim pist: tek karede
+        10-20 cm atlama). Her olcum spike_prob olasilikla +-spike_size kadar sapar.
+    start_offset: arac seridin bu kadar solundan baslar (m), salinim testi icin.
+    dropout_prob: bir olcumun 'cizgi yok' (line_count 0) gelme olasiligi (24 Kasim:
+        tek karelik kayiplar direksiyonu 0'a dusuruyordu).
     """
     rnd = random.Random(seed)
-    track = Track(radius=radius)
+    track = Track(radius=radius, straight=straight)
     pts = track.pts
     n = len(pts)
     sign = 1 if direction == "sol" else -1   # saga donen tur: pisti ters yonde sur
@@ -123,8 +131,12 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
     i0 = 10 if sign > 0 else track.n_straight - 10
     x, y, th = pts[i0]
     yaw = th if sign > 0 else wrap(th + math.pi)
+    if start_offset:
+        x -= start_offset * math.sin(yaw)          # aracin soluna kaydir
+        y += start_offset * math.cos(yaw)
     steer = 0.0
-    pid = PIDController(Kp=kp, Ki=ki, Kd=kd, max_steering=0.34, filter_window=3)
+    pid = PIDController(Kp=kp, Ki=ki, Kd=kd, max_steering=0.34, filter_window=3,
+                        **(pid_kwargs or {}))
 
     dt = 0.002
     t = 0.0
@@ -144,6 +156,7 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
     cmd = 0.0
 
     lats, sats, rows = [], 0, []
+    jumps, prev_cmd = 0, None
     ctrl_steps = 0
     max_lat = 0.0
     lost_time = 0.0
@@ -181,10 +194,13 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
         if t >= next_lane:
             next_lane += 1.0 / lane_hz
             lost = abs(lateral_cam) > LANE_LOST_LAT or abs(heading) > LANE_LOST_HEAD
+            spike = 0.0
+            if spike_prob > 0 and rnd.random() < spike_prob:
+                spike = spike_size if rnd.random() < 0.5 else -spike_size
             meas_queue.append((t + delay,
-                               lateral_cam + rnd.gauss(0, noise_lat),
+                               lateral_cam + rnd.gauss(0, noise_lat) + spike,
                                heading + rnd.gauss(0, noise_head),
-                               0 if lost else 2))
+                               0 if lost or (dropout_prob > 0 and rnd.random() < dropout_prob) else 2))
         while meas_queue and meas_queue[0][0] <= t:
             latest = meas_queue.pop(0)[1:]
 
@@ -196,6 +212,9 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
                 if lines == 0:
                     lost_time += 1.0 / ctrl_hz
                 cmd = pid.compute(pid_error(lat_m, head_m, heading_gain), lines, t)
+                if prev_cmd is not None and abs(cmd - prev_cmd) > 0.2:
+                    jumps += 1
+                prev_cmd = cmd
                 if curve is not None:
                     v = curve.apply(v_cmd, cmd, t)
                 v_sum += v
@@ -241,6 +260,7 @@ def simulate(kp=1.5, ki=0.05, kd=0.3, heading_gain=0.0, speed=0.3, radius=1.0,
         "max_sapma_cm": round(max_lat * 100, 1),
         "rms_sapma_cm": round(100 * math.sqrt(sum(v * v for v in good) / len(good)), 1) if good else None,
         "direksiyon_sinirda_%": round(100.0 * sats / max(1, ctrl_steps), 1),
+        "direksiyon_ziplama": jumps,      # bir adimda 0,2 rad'dan fazla degisim sayisi
         "serit_kayip_sn": round(lost_time, 2),
         "ort_hiz": round(v_sum / v_n, 3) if v_n else None,
         "sure_sn": round(t, 1),

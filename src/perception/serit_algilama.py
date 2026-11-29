@@ -184,7 +184,7 @@ def seridi_bul(goruntu):
     return lat, aci, cizgi
 
 
-SICRAMA_M = 0.05      # bir karede 5 cm'den fazla yanal sicrama supheli (0,3 m/s'de gercek kayma ~2 cm/kare)
+SICRAMA_M = 0.08      # 23 Kasim pist: 0,05 virajda yanal olcumu donduruyordu, 0,08 calisti (Jetson ayari)
 SICRAMA_RAD = 0.21    # bir karede ~12 dereceden fazla aci sicramasi supheli
-MAX_RED = 5           # en fazla 5 kare ust uste yok sayilir (15 fps'te 0,33 s)
+MAX_RED = 3           # 23 Kasim pist ayari (Jetson): en fazla 3 kare yok sayilir
 _FILTRE = {'son': None, 'red': 0}

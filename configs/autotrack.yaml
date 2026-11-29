@@ -23,17 +23,30 @@ topics:
   drive_raw: /drive_raw
   drive: /drive
   ds_control: /autotrack/ds_control   # Driver Station -> karar dugumu (0-3, decision_core.py)
+  road_damage: /autotrack/road_damage # lane_node -> karar: onde bozuk yol (std_msgs/Bool, 26 Kasim)
+  right_lane: /autotrack/right_lane   # lane_node -> karar: sagda 3. serit var mi (std_msgs/Bool, 26 Kasim)
 
 # ---------------------------------------------------------------------------
 # Esma: PID direksiyon (src/control/pid_controller.py)
 # Hata metre cinsinden geliyor.
 # ---------------------------------------------------------------------------
 pid:
-  Kp: 1.5
+  # 25 Kasim (Esma): kapali dongu simulasyonu (pid_sim.py, yeni korumalar + HEADING_GAIN 0.3):
+  #   Kp 1.5 / Kd 0.1 -> direksiyon zıplamasi 18-24, sag virajda doyum %9-14
+  #   Kp 1.2 / Kd 0.2 -> zıplama 0-1, en buyuk sapma 10 cm (iki yon). Persembe pistte dogrulanacak.
+  # 26 Kasim pist (Esma): Kp 1.2 duzde zikzak; 1.0 ile iki viraj iki yonde de sorunsuz.
+  # Kd 0.3 denendi: 2. viraj alinamadi, 0.2'de kalsin.
+  # Kayitsiz surus, Kp 0.8: en iyi tur; cok az zikzak, iki viraj ve yaya gecidi sorunsuz.
+  Kp: 0.8
   Ki: 0.05
-  Kd: 0.1                 # 23 Kasim pist: 0.3 ile her acilista elle 0.1 yapiliyordu (Esma)
+  Kd: 0.2
   max_steering: 0.34      # radyan (~19,5 derece)
   filter_window: 3
+  # Zikzaga karsi (24 Kasim pist, pid_controller.py ve test_pid_zikzak.py):
+  hold_lost: 0.3          # s: serit bir anlik kaybolunca direksiyonu 0 yapma, son komutu tut
+  d_jump: 0.10            # m: hata tek adimda bundan fazla atlarsa o adimin turevi 0
+  d_tau: 0.10             # s: turev suzgeci (0 = kapali)
+  d_max: 0.15             # rad: turev teriminin direksiyona en fazla katkisi
 
 # ---------------------------------------------------------------------------
 # Esma: hiz sinirlayici (src/control/speed_limiter_node.py)
@@ -68,12 +81,13 @@ decision:
   OBST_SLOW_ENTER: 1.00
   OBST_SLOW_EXIT: 1.20
   OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
-  ENABLE_AVOID: false
+  ENABLE_AVOID: false      # 26 Kasim pist: yaya gecidinden sonra pist sonundaki duvari engel sanip saga
+                           # gecti, yoldan cikti. Kamera sag seridi gormeden baslamamasi eklenene kadar kapali.
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
   # CLOSE_H: kutu en az bu kadar piksel yuksekse "yakin". 1280x720'den 512/720 oraniyla
   # cevrildi; Betul'le arac uzerinde kontrol edilecek.
-  CLOSE_H_STOP_SIGN: 85
+  CLOSE_H_STOP_SIGN: 45       # 26 Kasim pist: levha ~1 m'de 47 px; 85 ile ancak ~55 cm'de tepki veriyordu
   CLOSE_H_LIGHT: 57
   CLOSE_H_PEDESTRIAN: 142
   CLOSE_H_CROSSING_SIGN: 71
@@ -106,7 +120,10 @@ decision_core:
   DETECTION_TIMEOUT: 0.5
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
-  HEADING_GAIN: 0.0       # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 0 = kapali; 0.1-0.3 dene
+  HEADING_GAIN: 0.15      # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
+                          # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
+                          # takipcide dogrulandi (sag viraj karelerinde aci +). 26 Kasim pist: 0.3 ile
+                          # zikzak, 0.15 ile iki viraj zikzaksiz. Sorun olursa 0 yap.
   DS_TIMEOUT: 1.0         # Driver Station mesaji bu kadar sn gelmezse 'bagli degil' (Enable'daysa arac durur). 25 Kasim: 0,5 -> 1,0
   MOVING_MIN_SPEED: 0.05    # olculen hiz bunun altindaysa PID integrali biriktirmez (19 Kasim)
   ODOM_TIMEOUT: 0.5         # odometri bu kadar sn gelmezse integral eskisi gibi calisir
@@ -122,8 +139,31 @@ telemetry:
 # Sevval: serit ve engel (src/perception/lane_node.py, obstacle_node.py)
 # Kendi ayarlarini buraya ekleyebilirsin, kodunda cfg["lane"]["..."] ile okursun.
 # ---------------------------------------------------------------------------
-lane: {}
-obstacle: {}
+lane:
+  yontem: kusbakisi        # kusbakisi (25 Kasim, sol/sag cizgi ayri takip) | eski (seridi_bul)
+  serit_cm: 65.0           # bant ortasindan ortasina (23 Kasim: 64,5-65,5)
+  bakis_cm: 40.0           # sapma tampondan bu kadar ileride olculur
+  parlaklik_esik: 28       # bant secilmiyorsa (karanlik) dusur, leke seciliyorsa artir
+  unut_kare: 15            # bu kadar kare serit yoksa takip unutulur (~1 sn)
+  orta_yasak_cm: 12.0      # 26 Kasim: aracin tam onunde (+-12 cm) baslayan "cizgi" tavan lambasi parlamasi
+  bozuk_esik: 4.0          # % koyu alan: bozuk yol 1 m'de %11; normal pist en cok %3
+obstacle:
+  yan_taraf: sag           # yan serit pistte SAGDA (decision.AVOID_SIDE ile ayni)
+  serit_en_m: 0.64         # yan serit 62,5 / normal 65,5 cm
+  teker_arasi_m: 0.35      # dingil (23 Kasim olcumu)
+  x_min_m: 0.15            # LiDAR-tampon 13 cm (26 Kasim olcumu): koridor tamponun ~2 cm onunden baslar
+  yan_on_m: 2.0            # yan serit kontrolu LiDAR'in 2 m onune kadar (sollama 1,6 m'de basliyor)
+  direksiyon_tau_s: 0.8    # 26 Kasim: koridor zikzakla sallanip kutuyu gec goruyordu (carpti); ortalama direksiyon
+  duz_koridor_m: 1.0       # aracin tam onu 1 m'ye kadar her zaman kontrol edilir
+
+# ---------------------------------------------------------------------------
+# Esma: sollamada hedef seridi kaydirma (src/control/lane_offset.py, FR-23/24)
+# ---------------------------------------------------------------------------
+lane_offset:
+  enabled: true
+  width: 0.64              # iki serit ortasi arasi (65,5 + 62,5) / 2
+  duration: 1.5            # s: hedefin kayma suresi (26 Kasim: bozuk yol 1,3 m onde goruluyor, 2,0 gec kaliyordu)
+  jump_tol: 0.15           # serit kodu yan serite kilitlenince olcum bu toleransla width kadar atlar
 
 # ---------------------------------------------------------------------------
 # Meryem Betul: taniyici (src/perception/detector_node.py)

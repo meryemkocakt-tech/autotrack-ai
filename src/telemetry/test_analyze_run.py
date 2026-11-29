@@ -1,89 +1,106 @@
-"""
-analyze_run.py testleri (ROS gerekmez). Calistirmak icin (bu klasorde):
-    python3 test_analyze_run.py
-"""
+"""analyze_run.py testleri: gorev basina basari (NFR-09). Sentetik telemetri CSV'si uretilir."""
+import csv
 import os
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from telemetry_core import TelemetryLogger   # noqa: E402
-from analyze_run import analyze, markdown    # noqa: E402
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import analyze_run as A          # noqa: E402
+from telemetry_core import COLUMNS as FIELDS  # noqa: E402
 
 
-def make_run(path, plan):
-    """plan: (sure_sn, alanlar) listesi; 10 Hz satir yazar."""
-    log = TelemetryLogger(path)
+def yaz(bolumler, hz=10):
+    """bolumler: [(sure_s, state, reasons, ek_alanlar), ...] -> gecici CSV yolu."""
+    f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, newline="")
+    w = csv.DictWriter(f, fieldnames=FIELDS)
+    w.writeheader()
     t = 0.0
-    for dur, fields in plan:
-        log.set(**fields)
-        for _ in range(int(round(dur * 10))):
-            log.write(t)
-            t += 0.1
-    log.close()
+    for sure, state, reasons, ek in bolumler:
+        for _ in range(int(sure * hz)):
+            satir = {k: "" for k in FIELDS}
+            satir.update(t_s="%.2f" % t, state=state, reasons=reasons, manual="0",
+                         speed_cmd="0.3" if state != "STOP" else "0",
+                         speed_out="0.3" if state != "STOP" else "0",
+                         steering_cmd="0.0", lateral_error_m="0.01", line_count="2",
+                         obstacle_m="10.0", obstacle_valid="1")
+            satir.update(ek or {})
+            w.writerow(satir)
+            t += 1.0 / hz
+    f.close()
+    return f.name
 
 
-BASE = dict(state="DRIVE", reasons="", manual=False, speed_cmd=0.3, steering_cmd=0.0,
-            speed_out=0.3, lateral_error_m=0.02, line_count=2, odom_speed_mps=0.3,
-            camera_fps=15.0, lane_fps=15.0, detections_fps=15.0, detection_latency_ms=89.0)
+class TestGorevler(unittest.TestCase):
+    def tearDown(self):
+        for p in getattr(self, "dosyalar", []):
+            os.unlink(p)
 
+    def analiz(self, bolumler):
+        p = yaz(bolumler)
+        self.dosyalar = getattr(self, "dosyalar", []) + [p]
+        return A.analyze(p)["gorevler"]
 
-class TestAnaliz(unittest.TestCase):
-    def setUp(self):
-        self.d = tempfile.mkdtemp()
+    def test_stop_levhasi_durup_devam(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None), (3, "STOP", "dur levhasi", None),
+                         (2, "DRIVE", "yol acik", None)])
+        self.assertEqual(len(g["STOP levhasi"]), 1)
+        self.assertTrue(g["STOP levhasi"][0]["basarili"])
 
-    def run_of(self, plan):
-        p = os.path.join(self.d, "run.csv")
-        make_run(p, plan)
-        return analyze(p)
+    def test_stop_levhasinda_kalirsa_basarisiz(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (10, "STOP", "engel cok yakin; dur levhasi", None)])
+        self.assertFalse(g["STOP levhasi"][0]["basarili"])
 
-    def test_duz_surus(self):
-        r = self.run_of([(5, BASE)])
-        self.assertAlmostEqual(r["serit_bulma_%"], 100.0)
-        self.assertAlmostEqual(r["rms_sapma_cm"], 2.0)
-        self.assertEqual(r["durus_sayisi"], 0)
-        self.assertEqual(r["viraj_anlari"], [])
+    def test_engelde_tampon_boslugu(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (3, "STOP", "engel cok yakin", {"obstacle_m": "0.45"})])
+        o = g["Engelde durma"][0]
+        self.assertEqual(o["tampon_bosluk_cm"], 32)
+        self.assertTrue(o["basarili"])
 
-    def test_kisa_duruslar_sebebe_gore_sayilir(self):
-        stop = dict(BASE, state="STOP", speed_cmd=0.0, speed_out=0.0, reasons="engel cok yakin")
-        plan = [(2, BASE)]
-        for _ in range(3):
-            plan += [(0.2, stop), (1, BASE)]
-        plan += [(3, dict(stop, reasons="dur levhasi")), (1, BASE)]
-        r = self.run_of(plan)
-        self.assertEqual(r["durus_sayisi"], 4)
-        self.assertEqual(r["kisa_durus_sayisi"], 3)
-        self.assertEqual(r["duruslar"]["engel cok yakin"]["sayi"], 3)
-        self.assertEqual(r["duruslar"]["dur levhasi"]["sayi"], 1)
+    def test_engele_cok_yakin_durmak_basarisiz(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (3, "STOP", "engel cok yakin", {"obstacle_m": "0.18"})])
+        self.assertFalse(g["Engelde durma"][0]["basarili"])
 
-    def test_sebepteki_sayi_atilir(self):
-        stop = dict(BASE, state="STOP", speed_out=0.0, reasons="serit kayip (1.6 sn)")
-        r = self.run_of([(1, BASE), (2, stop), (1, BASE)])
-        self.assertIn("serit kayip", r["duruslar"])
+    def test_bozuk_yol_gecisi_basarili(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (5, "AVOID_OBSTACLE", "bozuk yol: yan seride geciliyor; 1.0 m", None),
+                         (4, "AVOID_OBSTACLE", "bozuk yol: kendi seridine donuluyor; 0.5 m", None),
+                         (3, "DRIVE", "yol acik", None)])
+        self.assertEqual(len(g["Bozuk yol gecisi"]), 1)
+        self.assertTrue(g["Bozuk yol gecisi"][0]["basarili"])
 
-    def test_sag_viraj_sinirda_ve_serit_kayboldu(self):
-        curve = dict(BASE, steering_cmd=-0.30, lateral_error_m=0.12)
-        lost = dict(BASE, steering_cmd=-0.30, line_count=0, lateral_error_m=None)
-        r = self.run_of([(2, BASE), (2, curve), (1, lost), (1, BASE)])
-        self.assertEqual(len(r["viraj_anlari"]), 1)
-        c = r["viraj_anlari"][0]
-        self.assertEqual(c["yon"], "sag")
-        self.assertTrue(c["serit_kayboldu"])
-        self.assertGreaterEqual(c["sinirda_%"], 90)
-        self.assertAlmostEqual(r["serit_kayip_toplam_s"], 1.0, places=1)
+    def test_bozuk_yolda_serit_kaybi_basarisiz(self):
+        """26 Kasim pistteki durum: sag serite gecerken serit kayboldu, durdu, donmedi."""
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (3, "AVOID_OBSTACLE", "bozuk yol: yan seride geciliyor", None),
+                         (5, "STOP", "serit kayip (1.6 sn)", None)])
+        o = g["Bozuk yol gecisi"][0]
+        self.assertFalse(o["geri_dondu"])
+        self.assertFalse(o["basarili"])
 
-    def test_manuel_sure_sayilmaz(self):
-        man = dict(BASE, manual=True, state="MANUAL_OVERRIDE")
-        r = self.run_of([(3, BASE), (5, man)])
-        self.assertAlmostEqual(r["otonom_hareket_s"], 3.0, places=1)
+    def test_kisa_kesinti_tek_manevra(self):
+        g = self.analiz([(2, "DRIVE", "yol acik", None),
+                         (3, "AVOID_OBSTACLE", "sollama: yan seride geciliyor", None),
+                         (0.5, "STOP", "sollarken engel cok yakin", None),
+                         (3, "AVOID_OBSTACLE", "sollama: kendi seridine donuluyor", None),
+                         (2, "DRIVE", "yol acik", None)])
+        self.assertEqual(len(g["Sagdan gecis"]), 1)
+        self.assertTrue(g["Sagdan gecis"][0]["basarili"])
 
-    def test_markdown_tablo(self):
-        r = self.run_of([(3, BASE)])
-        md = markdown([r, r])
-        self.assertIn("| Şerit bulma (%) |", md)
-        self.assertEqual(md.count("\n"), 2 + 14)
+    def test_coklu_surus_ozeti(self):
+        p1 = yaz([(2, "DRIVE", "yol acik", None), (3, "STOP", "dur levhasi", None),
+                  (2, "DRIVE", "yol acik", None)])
+        p2 = yaz([(2, "DRIVE", "yol acik", None), (10, "STOP", "dur levhasi", None)])
+        self.dosyalar = [p1, p2]
+        oz = A.gorev_ozeti([A.analyze(p1), A.analyze(p2)])
+        self.assertEqual(oz["STOP levhasi"], (1, 2))
+        self.assertIn("| STOP levhasi |", A.markdown([A.analyze(p1), A.analyze(p2)]))
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main()
