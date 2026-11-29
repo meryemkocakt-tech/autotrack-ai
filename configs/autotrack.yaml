@@ -81,8 +81,19 @@ decision:
   OBST_SLOW_ENTER: 1.00
   OBST_SLOW_EXIT: 1.20
   OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
+  OBST_SLOW_HOLD_S: 0.8    # engel 1 m icinde goruldukten sonra bu kadar sn yavas kal (27 Kasim: gorunup kayboluyordu)
+  OBST_GAP_S: 0.25         # durma sayaci bundan kisa bosluklarda sifirlanmaz (tek kayip tarama)
   ENABLE_AVOID: false      # 26 Kasim pist: yaya gecidinden sonra pist sonundaki duvari engel sanip saga
-                           # gecti, yoldan cikti. Kamera sag seridi gormeden baslamamasi eklenene kadar kapali.
+                           # gecti, yoldan cikti. Artik kamera sag seridi gormeden baslamiyor
+                           # (AVOID_NEED_RIGHT_LANE). Pistte once bu kapaliyken, sonra acik denenecek.
+  AVOID_SIDE: sag
+  AVOID_START_M: 1.6
+  AVOID_PASS_M: 2.6
+  AVOID_RETURN_M: 2.0
+  AVOID_NEED_RIGHT_LANE: true
+  ENABLE_DAMAGE_AVOID: false  # bozuk yol / yol calismasinda sag seride gec (kapaliyken yavaslar)
+  DAMAGE_PASS_M: 2.4
+  DAMAGE_SLOW_HOLD: 1.5    # bozuk yol bir kez gorulunce bu kadar sn yavas (gidip gelmesin)
   MIN_SCORE: 0.70
   IMAGE_W: 896             # ZED 896x512 yayinliyor (12 Kasim)
   # CLOSE_H: kutu en az bu kadar piksel yuksekse "yakin". 1280x720'den 512/720 oraniyla
@@ -90,11 +101,12 @@ decision:
   CLOSE_H_STOP_SIGN: 45       # 26 Kasim pist: levha ~1 m'de 47 px; 85 ile ancak ~55 cm'de tepki veriyordu
   CLOSE_H_LIGHT: 57
   CLOSE_H_PEDESTRIAN: 142
-  CLOSE_H_CROSSING_SIGN: 71
-  CLOSE_H_SPEED_SIGN: 71
+  CLOSE_H_CROSSING_SIGN: 45  # 29 Kasim: levhalar ayni boyda; dur levhasi ~1 m'de 47 px (26 Kasim)
+  CLOSE_H_SPEED_SIGN: 45
   CENTER_ZONE_RATIO: 0.25
   STOP_SIGN_WAIT: 3.0
   STOP_SIGN_IGNORE: 5.0
+  STOP_SIGN_REARM_S: 1.5   # 26 Kasim: levhanin onunde durunca 2,5 dk dur-kalk yapti; levha goruntuden cikinca tekrar sayilir
   LIGHT_TIMEOUT: 3.0
   CROSSING_SLOW_HOLD: 2.0
   SPEED_LIMIT_HOLD: 10.0
@@ -105,12 +117,15 @@ decision:
   SPEED_TURN: 0.25
   TURN_STEERING: 0.30
   TURN_DURATION: 2.0
-  # FR-21 park
-  CLOSE_H_PARK_SIGN: 100
+  # FR-21 park: levhayi gecince PARK_AFTER_SIGN_M git, PARK_SHIFT_M saga kay, kutu PARK_STOP_M'de dur
+  CLOSE_H_PARK_SIGN: 45
   SPEED_PARK: 0.20
-  PARK_DRIVE_TIME: 3.0
-  # FR-24 yol calismasi (Sevval)
-  CLOSE_H_ROAD_WORK_SIGN: 100
+  PARK_AFTER_SIGN_M: 0.30
+  PARK_SHIFT_M: 0.52
+  PARK_STOP_M: 0.30
+  PARK_MAX_M: 2.5
+  # FR-24 yol calismasi levhasi (ENABLE_DAMAGE_AVOID kapaliyken ROAD_WORK_HOLD sn yavas)
+  CLOSE_H_ROAD_WORK_SIGN: 45
   ROAD_WORK_HOLD: 5.0
 
 # Meryem Nur: karar dugumu guvenlik sureleri (src/decision/decision_core.py)
@@ -130,7 +145,7 @@ decision_core:
   MOTOR_MIN_SPEED: 0.20     # verilen hiz bunun altindaysa arac yurumuyor: integral biriktirmez (23 Kasim)
   USE_ODOM: false           # VESC dusuk hizda yanlis olcuyor (24 Kasim, Esma); integral karari hiz komutu + RB ile
   ENABLE_CLOSE_LATCH: true  # yakindaki engel bir anda "yok" olursa dur, yeniden Enable bekle (26 Kasim)
-  CLOSE_LATCH_M: 0.35       # engel bundan yakinken...
+  CLOSE_LATCH_M: 0.60       # engel bundan yakinken... (29 Kasim: 0,35 -> 0,6; 26 Kasim'da 146 sicrama)
   LATCH_FAR_M: 1.0          # ...sonraki olcum bundan uzaksa kilit
 
 # Meryem Nur: telemetri (src/telemetry/telemetry_node.py)

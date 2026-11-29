@@ -75,15 +75,42 @@ class TestEngel(unittest.TestCase):
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.6).state, STOP)       # 0,5'i gecti ama 0,7 degil
         self.assertEqual(step(fsm, 1.2, obstacle_m=0.75).state, SLOW_DOWN)
         self.assertEqual(step(fsm, 1.3, obstacle_m=1.1).state, SLOW_DOWN)  # 1,0'i gecti ama 1,2 degil
-        self.assertEqual(step(fsm, 1.4, obstacle_m=1.3).state, DRIVE)
+        self.assertEqual(step(fsm, 1.4, obstacle_m=1.3).state, SLOW_DOWN)  # 0,8 sn yavas kalir
+        self.assertEqual(step(fsm, 2.1, obstacle_m=1.3).state, DRIVE)
 
     def test_07b_tek_hayalet_okuma_durdurmaz(self):
         # 16 Kasim: LiDAR 0,1-0,3 sn'lik hayalet okumalarla araci durduruyordu.
         fsm = started_fsm()
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.36).state, SLOW_DOWN)  # yavaslar, durmaz
-        self.assertEqual(step(fsm, 1.1, obstacle_m=10.0).state, DRIVE)      # hayalet gitti
-        self.assertEqual(step(fsm, 1.2, obstacle_m=0.36).state, SLOW_DOWN)  # sayac bastan
-        self.assertEqual(step(fsm, 1.45, obstacle_m=0.36).state, STOP)      # 0,25 sn ust uste: dur
+        self.assertEqual(step(fsm, 1.1, obstacle_m=10.0).state, SLOW_DOWN)  # hayalet gitti, kisa sure yavas
+        # Iki hayalet arasi 0,25 sn'den uzun: sayac bastan (tek kayip taramada sifirlanmaz, 07d)
+        self.assertEqual(step(fsm, 1.3, obstacle_m=0.36).state, SLOW_DOWN)  # sayac bastan
+        self.assertEqual(step(fsm, 1.55, obstacle_m=0.36).state, STOP)      # 0,25 sn ust uste: dur
+
+    def test_07c_kutu_gorunup_kaybolsa_da_yavas_kalir(self):
+        # 27 Kasim: alcak kutu uzaktan bir gorunup bir "bos" oluyordu; her bosta arac
+        # hizlaniyordu. Engel 0,8 sn icinde tekrar gorulurse yavas kalir.
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.95).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.1, obstacle_m=10.0).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.2, obstacle_m=10.0).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.3, obstacle_m=0.90).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.9, obstacle_m=10.0).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 2.2, obstacle_m=10.0).state, DRIVE)    # 0,9 sn bos: engel gitti
+
+    def test_07d_tek_kayip_tarama_durmayi_geciktirmez(self):
+        # Yakin engel tek taramada "bos" gelse de durma sayaci devam eder
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.45).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.1, obstacle_m=10.0).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.25, obstacle_m=0.44).state, STOP)     # 0,25 sn: dur
+
+    def test_07e_dur_sonrasi_engel_gidince_hemen_kalkmaz(self):
+        fsm = started_fsm()
+        step(fsm, 1.0, obstacle_m=0.4)
+        self.assertEqual(step(fsm, 1.3, obstacle_m=0.4).state, STOP)
+        self.assertEqual(step(fsm, 1.4, obstacle_m=10.0).state, SLOW_DOWN)   # once yavas
+        self.assertEqual(step(fsm, 2.2, obstacle_m=10.0).state, DRIVE)
 
     def test_07_guvenilmez_olcum_yok_sayilir(self):
         fsm = started_fsm()
@@ -95,8 +122,8 @@ class TestEngel(unittest.TestCase):
         step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state, STOP)
         fsm = started_fsm(ENABLE_AVOID=True)
-        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True)
-        self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True).state,
+        step(fsm, 0.7, obstacle_m=0.4, side_lane_free=True, right_lane=True)
+        self.assertEqual(step(fsm, 1.0, obstacle_m=0.4, side_lane_free=True, right_lane=True).state,
                          AVOID_OBSTACLE)
         self.assertEqual(step(fsm, 1.1, obstacle_m=0.4, side_lane_free=False).state, STOP)
 
@@ -138,7 +165,24 @@ class TestLevhaVeYaya(unittest.TestCase):
         self.assertEqual(step(fsm, 12.0, detections=levha).state, STOP)
         self.assertEqual(step(fsm, 13.1, detections=levha).state, DRIVE)  # 3 sn doldu
         self.assertEqual(step(fsm, 15.0, detections=levha).state, DRIVE)  # gormezden gel
-        self.assertEqual(step(fsm, 18.5, detections=levha).state, STOP)   # yeni levha
+        self.assertEqual(step(fsm, 16.0).state, DRIVE)                    # levha gorunmuyor
+        self.assertEqual(step(fsm, 18.5, detections=levha).state, STOP)   # yeni levha (sonraki tur)
+
+    def test_14b_levha_goruntuden_cikmazsa_tekrar_durmaz(self):
+        # 26 Kasim: arac levhanin onunde durdu, levha hep goruntudeydi; 8 sn'de bir tekrar
+        # durup 2,5 dk orada kaldi. Ayni levha goruntuden cikmadan tekrar sayilmaz.
+        fsm = started_fsm()
+        levha = [det("sign_stop", 150)]
+        self.assertEqual(step(fsm, 10.0, detections=levha).state, STOP)
+        t = 10.0
+        while t < 40.0:                                                   # levha hep goruntude
+            t = round(t + 0.5, 1)
+            k = step(fsm, t, detections=levha)
+            if t > 13.1:
+                self.assertEqual(k.state, DRIVE)
+        step(fsm, 41.0)                                                   # levha gecildi
+        self.assertEqual(step(fsm, 42.0).state, DRIVE)
+        self.assertEqual(step(fsm, 43.0, detections=levha).state, STOP)   # 2 sn sonra yeni levha
 
     def test_15_seritte_yakin_yaya_durdurur_kenardaki_yavaslatir(self):
         fsm = started_fsm()
@@ -199,15 +243,76 @@ class TestDonusParkYolCalismasi(unittest.TestCase):
         self.assertEqual(k.state, STOP)
 
     def test_23_park_levhasindan_sonra_park_eder_ve_durur(self):
-        fsm = started_fsm()
-        k = step(fsm, 1.0, detections=[det("sign_parking", 120)])
+        fsm = started_fsm(SPEED_SLOW=0.2)
+        levha = [det("sign_parking", 120)]
+        k = step(fsm, 1.0, detections=levha)
+        self.assertEqual(k.state, SLOW_DOWN)                    # levha goruldu: yavasla
+        self.assertIsNone(k.lane_cmd)
+        step(fsm, 1.5, detections=levha)
+        self.assertEqual(step(fsm, 2.1).state, SLOW_DOWN)       # levha gecildi, 0,3 m daha
+        t, cmds = 2.1, []
+        while t < 6.0:
+            t = round(t + 0.1, 2)
+            k = step(fsm, t, obstacle_m=2.0)
+            cmds.append(k.lane_cmd)
+            if k.state == PARK:
+                break
         self.assertEqual((k.state, k.speed), (PARK, 0.2))
-        self.assertEqual(step(fsm, 3.5).state, PARK)
-        k = step(fsm, 4.1)
+        self.assertIn("park", cmds)                             # hedef cebe kaydirildi
+        self.assertEqual(step(fsm, t + 1.0, obstacle_m=0.6).state, PARK)   # kutuya yaklasiyor
+        step(fsm, t + 1.5, obstacle_m=0.28)
+        k = step(fsm, t + 1.8, obstacle_m=0.27)                 # kutu 0,3 m'den yakin: dur
         self.assertEqual(k.state, STOP)
         self.assertIn("park tamamlandi", k.reasons)
-        self.assertEqual(step(fsm, 30.0).state, STOP)          # parkta kalir
-        self.assertEqual(step(fsm, 31.0, start_pressed=True).state, DRIVE)
+        self.assertEqual(step(fsm, t + 30, obstacle_m=0.27).state, STOP)   # parkta kalir
+        k = step(fsm, t + 31, start_pressed=True)
+        self.assertEqual(k.lane_cmd, "cancel")                  # yeniden baslayinca kaydirma biter
+
+    def test_23b_park_kutu_gorulmezse_yol_sonunda_durur(self):
+        fsm = started_fsm(SPEED_SLOW=0.2)
+        step(fsm, 1.0, detections=[det("sign_parking", 120)])
+        t = 1.0
+        for _ in range(200):
+            t = round(t + 0.1, 2)
+            k = step(fsm, t)
+            if "park tamamlandi" in k.reasons:
+                break
+        self.assertEqual(k.state, STOP)
+        self.assertLess(t, 1.0 + 0.6 + (0.30 + 2.5) / 0.2 + 1.0)
+
+    def test_23c_bozuk_yol_yavaslatir_ve_bir_sure_yavas_kalir(self):
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, road_damage=True).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.1).state, SLOW_DOWN)       # bir kare gorunmese de
+        self.assertEqual(step(fsm, 2.0).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 2.6).state, DRIVE)           # 1,5 sn gorulmedi
+
+    def test_23d_bozuk_yolda_acikken_sag_seride_gecer_ve_doner(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True, SPEED_AVOID=0.25)
+        k = step(fsm, 1.0, road_damage=True, right_lane=True, side_lane_free=True)
+        self.assertEqual((k.state, k.lane_cmd), (AVOID_OBSTACLE, "start"))
+        t, cmds = 1.0, []
+        while t < 30:
+            t = round(t + 0.1, 2)
+            k = step(fsm, t, side_lane_free=True)
+            cmds.append(k.lane_cmd)
+            if k.state != AVOID_OBSTACLE:
+                break
+        self.assertIn("back", cmds)
+        self.assertEqual(k.state, DRIVE)                        # geri dondu, bozuk yol bitti
+        self.assertLess(t, 1.0 + (2.4 + 2.0) / 0.25 + 1.0)
+
+    def test_23e_sag_serit_gorunmuyorsa_gecmez_yavaslar(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, road_damage=True, right_lane=False, side_lane_free=True)
+        self.assertEqual((k.state, k.lane_cmd), (SLOW_DOWN, None))
+
+    def test_24b_yol_calismasi_acikken_sag_seride_gecer(self):
+        fsm = started_fsm(ENABLE_DAMAGE_AVOID=True)
+        k = step(fsm, 1.0, detections=[det("sign_road_work", 120)], right_lane=True,
+                 side_lane_free=True)
+        self.assertEqual((k.state, k.lane_cmd), (AVOID_OBSTACLE, "start"))
+        self.assertIn("yol calismasi", k.reasons[0])
 
     def test_24_yol_calismasi_yavaslatir(self):
         fsm = started_fsm()

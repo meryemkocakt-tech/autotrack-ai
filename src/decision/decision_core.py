@@ -29,10 +29,20 @@ Guvenlik kurallari:
 """
 
 import math
+import os
+import sys
 from dataclasses import dataclass
 from typing import List, Optional
 
 from state_machine import DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE
+
+# Esma'nin serit kaydirma modulu (src/control/lane_offset.py): sollama, bozuk yol ve parkta
+# PID'in hedefini yana kaydirir. Dosya yoksa kaydirma yapilmaz, gerisi calisir.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
+try:
+    from lane_offset import LaneOffset   # noqa: E402
+except ImportError:                      # pragma: no cover
+    LaneOffset = None
 
 
 CORE_PARAMS = {
@@ -71,8 +81,10 @@ CORE_PARAMS = {
     # yakinken bir sonraki olcumde LATCH_FAR_M'den uzak gorunurse buna inanilmaz: arac durur ve
     # Driver Station'dan yeniden Enable (ya da joystick Start) bekler. Uzaklasan engel arada
     # 0,4-0,9 m gibi ara degerlerden gectigi icin kilidi tetiklemez.
+    # 29 Kasim: 26 Kasim kayitlarinin hepsinde 0,6 m'nin altindan 1 m'nin ustune 146 sicrama var;
+    # arac engel icin durmus/yavaslamisken 76 kez bu yuzden tekrar gitmis. Esik 0,35 -> 0,6.
     "ENABLE_CLOSE_LATCH": True,
-    "CLOSE_LATCH_M": 0.35,
+    "CLOSE_LATCH_M": 0.60,
     "LATCH_FAR_M": 1.0,
 }
 
@@ -94,11 +106,15 @@ def _ok(x) -> bool:
 
 
 class DecisionCore:
-    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None):
+    def __init__(self, pid, fsm: Optional[DecisionFSM] = None, params: Optional[dict] = None,
+                 lane_offset: Optional[dict] = None):
         """
         pid: Esma'nin PIDController'i (compute(error, cizgi_sayisi, current_time) ve reset()).
+        lane_offset: yaml'daki lane_offset: bolumu (width, duration, jump_tol, enabled).
         """
         self.pid = pid
+        self.offset = LaneOffset(**(lane_offset or {})) if LaneOffset else None
+        self.offset_width = self.offset.p["width"] if self.offset else None
         self.fsm = fsm or DecisionFSM()
         self.p = dict(CORE_PARAMS)
         if params:
@@ -111,6 +127,8 @@ class DecisionCore:
         self.obstacle = None        # (t, front_distance_m, valid, side_lane_free)
         self.detections = None      # (t, [Detection, ...])
         self.intersection = None    # (t, bool)  FR-18, Sevval
+        self.road_damage = None     # (t, bool)  kendi seridimizde bozuk yol (Esma, lane_node)
+        self.right_lane = None      # (t, bool)  sagda 3. serit goruluyor mu (Esma, lane_node)
         self.ds = None              # (t, deger)  Driver Station, yukaridaki 0-3
         self.ds_prev = DS_NONE      # bir onceki adimdaki Driver Station degeri
         self.odom = None            # (t, olculen hiz m/s)
@@ -138,7 +156,8 @@ class DecisionCore:
             valid = False
             front_distance_m = None
         prev = self.obstacle
-        if (self.p.get("ENABLE_CLOSE_LATCH", True) and self.obst_latch is None
+        shifting = self.offset is not None and self.offset.active   # serit degistirirken engel yana kayar
+        if (self.p.get("ENABLE_CLOSE_LATCH", True) and self.obst_latch is None and not shifting
                 and prev is not None and prev[2] and prev[1] is not None
                 and 0.0 < prev[1] < self.p["CLOSE_LATCH_M"]
                 and valid and front_distance_m is not None
@@ -153,6 +172,12 @@ class DecisionCore:
 
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
+
+    def on_road_damage(self, t: float, seen: bool) -> None:
+        self.road_damage = (t, bool(seen))
+
+    def on_right_lane(self, t: float, seen: bool) -> None:
+        self.right_lane = (t, bool(seen))
 
     def on_odom(self, t: float, speed_mps: float) -> None:
         if _ok(speed_mps):
@@ -192,6 +217,26 @@ class DecisionCore:
         if now == DS_NONE and prev == DS_ENABLED:
             return False, "Driver Station baglantisi koptu"
         return now == DS_ENABLED and prev != DS_ENABLED, None
+
+    def _apply_offset(self, cmd, lateral, line_count, t):
+        """lane_cmd'yi lane_offset'e iletir, PID'e gidecek yanal hatayi dondurur."""
+        o = self.offset
+        if o is None:
+            return lateral
+        side = self.fsm.p.get("AVOID_SIDE", "sag")
+        if cmd in ("start", "park"):
+            w = self.fsm.p["PARK_SHIFT_M"] if cmd == "park" else self.offset_width
+            o.set_params(width=w)
+            o.start(side, t)
+        elif cmd == "back":
+            o.back(t)
+        elif cmd == "cancel":
+            o.cancel()
+            o.set_params(width=self.offset_width)
+        # Kaydirma sadece gecerli olcume uygulanir: cizgi yokken gelen 0 yeniden kilitlenmeyi bozar
+        if lateral is not None and line_count > 0:
+            return o.apply(lateral, t)
+        return lateral
 
     def _pid_error(self, lateral, heading):
         """PID'e giden hata: yanal sapma + HEADING_GAIN x aci hatasi (Esma).
@@ -234,6 +279,11 @@ class DecisionCore:
                     and t - self.intersection[0] <= p["INTERSECTION_TIMEOUT"]
                     and self.intersection[1])
 
+        damage = (self.road_damage is not None and t - self.road_damage[0] <= p["LANE_TIMEOUT"]
+                  and self.road_damage[1])
+        right = (self.right_lane is not None and t - self.right_lane[0] <= p["LANE_TIMEOUT"]
+                 and self.right_lane[1])
+
         ds_start, ds_stop = self._ds_step(t)
 
         # Engel kilidi: yakindaki engel bir anda kaybolduysa yeniden baslatilana kadar dur.
@@ -253,10 +303,17 @@ class DecisionCore:
             obstacle_valid=obstacle_valid,
             side_lane_free=side_free,
             at_intersection=at_inter,
+            road_damage=damage,
+            right_lane=right,
             detections=dets,
         ))
         self.start_pressed = False
         reasons = decision.reasons + extra
+
+        # Hedef seridi kaydir / geri getir (sollama, bozuk yol, park)
+        lateral = self._apply_offset(decision.lane_cmd, lateral, line_count, t)
+        if self.offset is not None and self.offset.active:
+            reasons = reasons + ["hedef kaydirma %.2f m" % self.offset.offset(t)]
 
         # Manuel: komut yazma, joystick suruyor.
         if decision.state == MANUAL_OVERRIDE:

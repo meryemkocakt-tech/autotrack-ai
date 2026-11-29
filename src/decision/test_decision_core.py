@@ -370,16 +370,17 @@ class TestEngelKilidi(unittest.TestCase):
         self.step(core, 0.20, 10.0)
         self.step(core, 0.25, 10.0, ds=1)           # Disable
         c = self.step(core, 0.30, 10.0, ds=2)       # Enable
-        self.assertEqual(c.state, DRIVE)
-        self.assertEqual(self.step(core, 0.35, 10.0).state, DRIVE)
+        self.assertEqual(c.state, SLOW_DOWN)        # once 0,8 sn yavas (engel az once yakindaydi)
+        self.assertEqual(self.step(core, 1.20, 10.0).state, DRIVE)
 
     def test_kilit_03_uzaklasan_engel_kilitlemez(self):
         core = self.enabled_core()
         t = 0.15
-        for d in (0.28, 0.45, 0.62, 0.80, 1.30, 10.0, 10.0):
+        for d in (0.28, 0.40, 0.50, 0.58, 0.68, 0.80, 0.95, 1.30, 10.0, 10.0):
             c = self.step(core, t, d)
             t += 0.1
-        self.assertEqual(c.state, DRIVE)
+        self.assertNotEqual(c.state, STOP)
+        self.assertEqual(self.step(core, t + 1.0, 10.0).state, DRIVE)
 
     def test_kilit_04_joystick_start_ile_de_acilir(self):
         core = started_core()                       # Driver Station yok
@@ -389,12 +390,22 @@ class TestEngelKilidi(unittest.TestCase):
         self.assertEqual(core.step(0.10).state, STOP)
         all_sensors(core, 0.15, obstacle=10.0)
         core.on_joy(0.15, lb_pressed=False, start_pressed=True)
-        self.assertEqual(core.step(0.15).state, DRIVE)
+        self.assertEqual(core.step(0.15).state, SLOW_DOWN)    # kilit acildi, kisa sure yavas
+        all_sensors(core, 1.0, obstacle=10.0)
+        self.assertEqual(core.step(1.0).state, DRIVE)
 
     def test_kilit_05_kapaliyken_eski_davranis(self):
         core = self.enabled_core(ENABLE_CLOSE_LATCH=False)
         self.step(core, 0.15, 0.28)
-        self.assertEqual(self.step(core, 0.20, 10.0).state, DRIVE)
+        self.assertNotEqual(self.step(core, 0.20, 10.0).state, STOP)
+
+    def test_kilit_07_0_6_m_den_sicrama_da_kilitler(self):
+        # 26 Kasim 17:06 kaydi: 0,54 / 0,61 m'de STOP, sonra 1,42 m "uzak" -> arac gitmisti
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.54)
+        self.step(core, 0.25, 0.58)
+        c = self.step(core, 0.35, 1.42)
+        self.assertEqual((c.state, c.speed), (STOP, 0.0))
 
     def test_kilit_06_engel_bilgisi_yokken_tetiklenmez(self):
         core = self.enabled_core()
