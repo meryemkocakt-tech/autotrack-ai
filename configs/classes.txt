@@ -2,6 +2,10 @@ light_green
 light_red
 light_yellow
 pedestrian
+sign_parking
 sign_pedestrian_crossing
+sign_road_work
 sign_speed_limit
 sign_stop
+sign_turn_left
+sign_turn_right
