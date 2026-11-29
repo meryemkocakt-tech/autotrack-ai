@@ -38,7 +38,10 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
 - **Windows:** `AutoTrack-Driver-Station-...-win-x64.exe` → çift tıkla, kur. Masaüstünde ve Başlat menüsünde simgesi olur.
   - Mavi **"Windows bilgisayarınızı korudu"** (SmartScreen) penceresi çıkarsa: **Ek bilgi** yazısına tıkla → **Yine de çalıştır**. Dosya imzasız olduğu için çıkıyor, her yeni sürümde bir kez görülür.
   - Kurulum "AutoTrack Driver Station kapatılamaz" derse: 1.2.0'dan itibaren kurulum açık kalan uygulamayı kendisi kapatıyor. Eski kurulum dosyasında çıkarsa Görev Yöneticisi'nde "AutoTrack Driver Station" süreçlerini sonlandırıp **Yeniden Dene**.
-- **Mac:** `.dmg` → uygulamayı Applications'a sürükle. İlk açılışta **sağ tık → Aç** (imzasız).
+- **Mac:** `.dmg` → uygulamayı Applications'a sürükle (eski sürüm açıksa önce kapat, "Değiştir" de).
+  - İlk açılışta **"AutoTrack Driver Station" Açılmadı** uyarısı çıkar (uygulama imzasız). **Çöp Sepeti'ne Taşı'ya basma**, **Bitti** de.
+    Sonra **Sistem Ayarları → Gizlilik ve Güvenlik**'te aşağı kaydır, "AutoTrack Driver Station engellendi" yanındaki **Yine de Aç**'a bas, şifreni gir.
+    Bu her yeni sürümde bir kez gerekir; sonra uygulama Uygulamalar'dan / Dock'tan normal açılır, Terminal gerekmez.
   - İlk aramada "yerel ağdaki aygıtları bulma" izni sorulur: **İzin Ver**.
   - Uygulama "Mac ağa erişime izin vermiyor" ya da "Jetson bulunamadı" der ama Terminal'den açınca bağlanırsa: **Sistem Ayarları → Gizlilik ve Güvenlik → Yerel Ağ**'da AutoTrack Driver Station'ı **kapatıp tekrar aç** (açık görünse de). macOS bu izni bazen yeniden başlatmadan sonra unutuyor.
   - Hâlâ olmazsa `driver_station/AutoTrack-Driver-Station.command` dosyasına çift tıkla: uygulamayı Terminal'in izniyle açar. Açıldıktan sonra Terminal penceresi kapatılabilir, uygulama kapanmaz.
