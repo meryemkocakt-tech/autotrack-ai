@@ -155,6 +155,10 @@ obstacle:
   yan_on_m: 2.0            # yan serit kontrolu LiDAR'in 2 m onune kadar (sollama 1,6 m'de basliyor)
   direksiyon_tau_s: 0.8    # 26 Kasim: koridor zikzakla sallanip kutuyu gec goruyordu (carpti); ortalama direksiyon
   duz_koridor_m: 1.0       # aracin tam onu 1 m'ye kadar her zaman kontrol edilir
+  # Sevval 29 Kasim: yakindaki engel LiDAR'da kaybolup "uzak" gorunuyordu (26 Kasim 146 kez)
+  govde_on_x_m: 0.05       # sadece LiDAR'in gerisindeki govde atilir; tamponun onu engel sayilir
+  ziplama_onay: 5          # 0,7 m'den yakin engel bir anda 1 m+ olursa 5 tarama (~0,5 sn) tutarli olmali
+  bos_oran_esik: 0.25      # yakin engel varken ondeki isinlarin %25'i bos donerse hala "yakin"
 
 # ---------------------------------------------------------------------------
 # Esma: sollamada hedef seridi kaydirma (src/control/lane_offset.py, FR-23/24)

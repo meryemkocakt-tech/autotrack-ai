@@ -137,3 +137,66 @@ class Temel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class YakinEngel29Kasim(unittest.TestCase):
+    """26-27 Kasim: engel yaklasinca LiDAR'da kayboluyor, mesafe 0,5'ten 1,5-2 m'ye
+    zipliyor ve arac tekrar kalkiyordu."""
+
+    def setUp(self):
+        importlib.reload(E)
+
+    def olc(self, r, n=1):
+        for _ in range(n):
+            out = E.engel_bul(r, AMIN, INC)
+        return out[0]
+
+    def test_tampona_yakin_engel_atilmaz(self):
+        # LiDAR'dan 10 cm onde (tamponun dibinde) kutu: eskiden < 20 cm diye atiliyordu
+        self.assertAlmostEqual(self.olc(tarama(kutu(0.10, 0.0)), 3), 0.10, delta=0.02)
+
+    def test_aracin_kendi_govdesi_atilir(self):
+        # kayitlarda govde LiDAR'in arkasinda: x -0,05..-0,14, |y| < 0,07
+        govde = [(-0.12, 0.0), (-0.13, 0.04), (-0.13, -0.04), (-0.09, 0.06)] * 5
+        d, _, yan_bos = E.engel_bul(tarama(govde), AMIN, INC)
+        self.assertEqual(d, E.YOK_MESAFE_M)
+        self.assertTrue(yan_bos)
+
+    def test_onde_isinlar_bosalinca_uzak_denmez(self):
+        self.assertAlmostEqual(self.olc(tarama(kutu(0.30, 0.0)), 3), 0.30, delta=0.02)
+        r = np.array(tarama([]), np.float32)
+        a = AMIN + np.arange(N) * INC - E.ON_ACI_RAD
+        a = (a + math.pi) % (2 * math.pi) - math.pi
+        r[np.abs(a) < math.radians(15)] = np.inf          # on +-15 derece bos (~%50)
+        for _ in range(10):                                 # 1 sn boyunca hep bos
+            self.assertLess(self.olc(list(r)), 0.5)
+
+    def test_tek_iki_tarama_zipama_yok_sayilir(self):
+        self.assertAlmostEqual(self.olc(tarama(kutu(0.50, 0.0)), 3), 0.50, delta=0.02)
+        uzak = tarama(kutu(1.60, 0.0))
+        # ortanca (3 tarama) 1 tarama, zipama onayi ZIPLAMA_ONAY tarama geciktirir
+        for _ in range(E.ZIPLAMA_ONAY):                     # ~0,5 sn uzak gorunse de...
+            self.assertLess(self.olc(uzak), 0.6)            # ...hala yakin
+        self.assertAlmostEqual(self.olc(uzak), 1.60, delta=0.02)   # sonra kabul
+
+    def test_ara_tarama_yakinsa_sayac_sifirlanir(self):
+        yakin, uzak = tarama(kutu(0.50, 0.0)), tarama(kutu(1.60, 0.0))
+        self.olc(yakin, 3)
+        for _ in range(3):
+            self.olc(uzak)
+        self.olc(yakin, 3)                                  # engel geri geldi
+        for _ in range(E.ZIPLAMA_ONAY - 1):
+            self.assertLess(self.olc(uzak), 0.6)
+
+    def test_uzaktaki_engel_hemen_kaybolabilir(self):
+        # 0,8 m'deki (yakin degil) engelin kaybolmasi eskisi gibi hemen kabul edilir
+        self.olc(tarama(kutu(0.80, 0.0)), 3)
+        self.assertEqual(self.olc(tarama([]), 3), E.YOK_MESAFE_M)
+
+    def test_acik_yol_bos_isin_esigini_gecmez(self):
+        r = E.engel_bul(tarama([]), AMIN, INC)
+        self.assertEqual(r[0], E.YOK_MESAFE_M)
+
+    def test_ayarlar_yamldan(self):
+        E.ayarla(ziplama_onay=3, bos_oran_esik=0.3, govde_on_x_m=0.04)
+        self.assertEqual((E.ZIPLAMA_ONAY, E.BOS_ORAN_ESIK, E.GOVDE_ON_X_M), (3, 0.3, 0.04))
