@@ -38,10 +38,12 @@ PARAMS = {
     "SPEED_AVOID": 0.25,
 
     # Engel mesafeleri (m). Girme ve cikma esikleri farkli (dur-kalk yapmasin diye).
-    "OBST_STOP_ENTER": 0.50,
-    "OBST_STOP_EXIT": 0.70,
-    "OBST_SLOW_ENTER": 1.00,
-    "OBST_SLOW_EXIT": 1.20,
+    # 30 Kasim pist (Sevval): 0,2 ve 0,3 komutunda arac 0,86 m/s gidiyor, "yavasla" etkisiz.
+    # 0,5 m'de dur + 0,2 sn onay = 26 cm daha gidip tampon kutuya degdi. Mesafeler buyutuldu.
+    "OBST_STOP_ENTER": 0.80,
+    "OBST_STOP_EXIT": 1.00,
+    "OBST_SLOW_ENTER": 1.30,
+    "OBST_SLOW_EXIT": 1.50,
     "OBST_CONFIRM_S": 0.2,      # engel bu kadar sn ust uste yakin kalmadan DURMA (beklerken yavaslar)
     # 27 Kasim pist: LiDAR alcak kutuyu uzaktan az noktayla goruyor, mesafe bir gorunup bir
     # "bos" oluyor. Her "bos"ta yavaslama bitiyor, durma sayaci sifirlaniyordu; arac kutuya
@@ -66,7 +68,7 @@ PARAMS = {
     "AVOID_PASS_M": 2.6,
     "AVOID_RETURN_M": 2.0,
     "AVOID_ABORT_M": 0.3,
-    "AVOID_STOP_M": 0.35,
+    "AVOID_STOP_M": 0.60,
     "AVOID_NEED_LINES": 2,
     "AVOID_NEED_RIGHT_LANE": True,   # kamera sag seridi gormuyorsa gecme (26 Kasim: duvari engel sandi)
     # Bozuk yol (lane_node /autotrack/road_damage) ve yol calismasi levhasi: acikken sag
@@ -104,6 +106,9 @@ PARAMS = {
     # FR-18: donus levhasi hatirlanir, ilk kavsakta o yone donulur.
     # Kavsak bilgisi (at_intersection) Sevval'den gelecek. Donus sabit direksiyonla
     # belli bir sure yapilir; sayilar aracta ayarlanacak.
+    # Pistte kavsak yok (FR-18 iptal, 26 Kasim). Donus levhalari yok sayilir; kapaliyken
+    # "bekleyen donus" turun sonuna kadar kalmaz (30 Kasim, Betul).
+    "ENABLE_TURNS": False,
     "CLOSE_H_TURN_SIGN": 100,
     "SPEED_TURN": 0.25,
     "TURN_STEERING": 0.30,       # radyan; sola +, saga -
@@ -118,7 +123,7 @@ PARAMS = {
     "SPEED_PARK": 0.20,
     "PARK_AFTER_SIGN_M": 0.30,
     "PARK_SHIFT_M": 0.52,        # serit ortasindan cep ortasina (pistte olculecek)
-    "PARK_STOP_M": 0.30,         # LiDAR'dan kutuya (tampon ~13 cm onde: ~17 cm kala)
+    "PARK_STOP_M": 0.55,         # LiDAR'dan kutuya; 0,86 m/s'de onay + fren ~26 cm (30 Kasim)
     "PARK_MAX_M": 2.5,
 
     # FR-24: yol calismasi levhasi (koni yok, levha var; 26 Kasim ekip karari). ENABLE_DAMAGE_AVOID
@@ -335,7 +340,8 @@ class DecisionFSM:
                 self.crossing_until = t + p["CROSSING_SLOW_HOLD"]
             elif d.cls == SIGN_SPEED and self._close(d, "CLOSE_H_SPEED_SIGN"):
                 self.speed_limit_until = t + p["SPEED_LIMIT_HOLD"]
-            elif d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT) and self._close(d, "CLOSE_H_TURN_SIGN"):
+            elif (d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT) and p["ENABLE_TURNS"]
+                  and self._close(d, "CLOSE_H_TURN_SIGN")):
                 if self.turn_until <= t:                      # donerken yeni levha alma
                     self.pending_turn = "left" if d.cls == SIGN_TURN_LEFT else "right"
             elif d.cls == SIGN_PARKING and self._close(d, "CLOSE_H_PARK_SIGN"):
@@ -406,6 +412,8 @@ class DecisionFSM:
         if d.cls == SIGN_SPEED:
             return out("react", "hiz siniri: yavasla")
         if d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT):
+            if not self.p["ENABLE_TURNS"]:
+                return out("ignored", "pistte kavsak yok, donus levhasi yok sayildi")
             if self.turn_until > t:
                 return out("ignored", "donus suruyor, yeni levha alinmaz")
             return out("react", "donus hatirlandi, kavsakta donulecek")

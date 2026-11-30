@@ -72,11 +72,11 @@ class TestEngel(unittest.TestCase):
         fsm = started_fsm()
         step(fsm, 0.7, obstacle_m=0.4)
         self.assertEqual(step(fsm, 1.0, obstacle_m=0.4).state, STOP)
-        self.assertEqual(step(fsm, 1.1, obstacle_m=0.6).state, STOP)       # 0,5'i gecti ama 0,7 degil
-        self.assertEqual(step(fsm, 1.2, obstacle_m=0.75).state, SLOW_DOWN)
-        self.assertEqual(step(fsm, 1.3, obstacle_m=1.1).state, SLOW_DOWN)  # 1,0'i gecti ama 1,2 degil
-        self.assertEqual(step(fsm, 1.4, obstacle_m=1.3).state, SLOW_DOWN)  # 0,8 sn yavas kalir
-        self.assertEqual(step(fsm, 2.1, obstacle_m=1.3).state, DRIVE)
+        self.assertEqual(step(fsm, 1.1, obstacle_m=0.9).state, STOP)       # 0,8'i gecti ama 1,0 degil
+        self.assertEqual(step(fsm, 1.2, obstacle_m=1.05).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 1.3, obstacle_m=1.4).state, SLOW_DOWN)  # 1,3'u gecti ama 1,5 degil
+        self.assertEqual(step(fsm, 1.4, obstacle_m=1.6).state, SLOW_DOWN)  # 0,8 sn yavas kalir
+        self.assertEqual(step(fsm, 2.1, obstacle_m=1.6).state, DRIVE)
 
     def test_07b_tek_hayalet_okuma_durdurmaz(self):
         # 16 Kasim: LiDAR 0,1-0,3 sn'lik hayalet okumalarla araci durduruyordu.
@@ -216,8 +216,16 @@ class TestLevhaVeYaya(unittest.TestCase):
 
 class TestDonusParkYolCalismasi(unittest.TestCase):
 
-    def test_20_donus_levhasi_hatirlanir_kavsakta_donulur(self):
+    def test_20a_pistte_kavsak_yok_donus_levhasi_yok_sayilir(self):
+        # 30 Kasim (Betul): "bekleyen donus: sag" turun sonuna kadar kaliyordu
         fsm = started_fsm()
+        k = step(fsm, 1.0, detections=[det("sign_turn_right", 120)])
+        self.assertEqual(k.state, DRIVE)
+        self.assertFalse(any("donus" in r for r in k.reasons))
+        self.assertEqual(fsm._explain(det("sign_turn_right", 120), 1.0)["status"], "ignored")
+
+    def test_20_donus_levhasi_hatirlanir_kavsakta_donulur(self):
+        fsm = started_fsm(ENABLE_TURNS=True)
         k = step(fsm, 1.0, detections=[det("sign_turn_left", 120)])
         self.assertEqual(k.state, DRIVE)                       # hemen donmez
         self.assertIn("bekleyen donus: sol", k.reasons)
@@ -232,7 +240,7 @@ class TestDonusParkYolCalismasi(unittest.TestCase):
         self.assertEqual(step(fsm, 20.0, at_intersection=True).state, DRIVE)  # bir kez doner
 
     def test_21_saga_donus_eksi_direksiyon(self):
-        fsm = started_fsm()
+        fsm = started_fsm(ENABLE_TURNS=True)
         step(fsm, 1.0, detections=[det("sign_turn_right", 120)])
         self.assertLess(step(fsm, 2.0, at_intersection=True).steering_override, 0)
 

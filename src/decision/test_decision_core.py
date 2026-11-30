@@ -127,6 +127,7 @@ class TestKararDugumu(unittest.TestCase):
 
     def test_11_kavsakta_donuste_direksiyonu_durum_makinesi_verir(self):
         core = started_core()
+        core.fsm.p["ENABLE_TURNS"] = True
         all_sensors(core, 0.05, lateral=0.10,
                     dets=[Detection("sign_turn_left", 0.9, cx=900, h=120)])
         core.step(0.05)

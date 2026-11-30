@@ -76,12 +76,14 @@ decision:
   SPEED_DRIVE: 0.30        # ilk otonom deneme icin dusuk; duzgun giderse 0.50'ye cikar
   SPEED_SLOW: 0.20         # motor 0,20 altinda donmuyor (23 Kasim pist: 0,15 yerinde kaldi, 0,20 yurudu)
   SPEED_AVOID: 0.25
-  OBST_STOP_ENTER: 0.50
-  OBST_STOP_EXIT: 0.70
-  OBST_SLOW_ENTER: 1.00
-  OBST_SLOW_EXIT: 1.20
+  # 30 Kasim (Sevval): 0,2/0,3 komutunda arac 0,86 m/s gidiyor; 0,5 m'de dur dediginde tampon kutuya
+  # degdi (onay + fren ~26 cm). Mesafeler buyutuldu.
+  OBST_STOP_ENTER: 0.80
+  OBST_STOP_EXIT: 1.00
+  OBST_SLOW_ENTER: 1.30
+  OBST_SLOW_EXIT: 1.50
   OBST_CONFIRM_S: 0.2      # engel bu kadar sn ust uste yakin kalmadan durma; beklerken yavaslar
-  OBST_SLOW_HOLD_S: 0.8    # engel 1 m icinde goruldukten sonra bu kadar sn yavas kal (27 Kasim: gorunup kayboluyordu)
+  OBST_SLOW_HOLD_S: 0.8    # engel yavasla mesafesinde goruldukten sonra bu kadar sn yavas kal (27 Kasim: gorunup kayboluyordu)
   OBST_GAP_S: 0.25         # durma sayaci bundan kisa bosluklarda sifirlanmaz (tek kayip tarama)
   ENABLE_AVOID: false      # 26 Kasim pist: yaya gecidinden sonra pist sonundaki duvari engel sanip saga
                            # gecti, yoldan cikti. Artik kamera sag seridi gormeden baslamiyor
@@ -113,6 +115,7 @@ decision:
   LANE_LOST_SLOW: 0.5
   LANE_LOST_STOP: 1.5
   # FR-18 donus
+  ENABLE_TURNS: false      # pistte kavsak yok; donus levhalari yok sayilir (30 Kasim)
   CLOSE_H_TURN_SIGN: 100
   SPEED_TURN: 0.25
   TURN_STEERING: 0.30
@@ -122,7 +125,7 @@ decision:
   SPEED_PARK: 0.20
   PARK_AFTER_SIGN_M: 0.30
   PARK_SHIFT_M: 0.52
-  PARK_STOP_M: 0.30
+  PARK_STOP_M: 0.55       # 30 Kasim: arac 0,86 m/s gidiyor, 0,30'da kutuya carpar
   PARK_MAX_M: 2.5
   # FR-24 yol calismasi levhasi (ENABLE_DAMAGE_AVOID kapaliyken ROAD_WORK_HOLD sn yavas)
   CLOSE_H_ROAD_WORK_SIGN: 45
