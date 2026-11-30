@@ -408,6 +408,20 @@ class TestEngelKilidi(unittest.TestCase):
         c = self.step(core, 0.35, 1.42)
         self.assertEqual((c.state, c.speed), (STOP, 0.0))
 
+    def test_kilit_08_lb_ile_durmusken_kilit_kurulmaz(self):
+        # Sanal tur (tests/test_integration_lap.py): LB'ye basilip engel kaldirilinca arac zaten
+        # "basla" bekliyor; ayrica kilit mesaji cikmasin.
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.40)
+        core.on_joy(0.20, lb_pressed=True, start_pressed=False)
+        all_sensors(core, 0.20, obstacle=0.40)
+        core.step(0.20)
+        core.on_joy(0.30, lb_pressed=False, start_pressed=False)
+        all_sensors(core, 0.30, obstacle=5.0)
+        c = core.step(0.30)
+        self.assertEqual(c.state, STOP)
+        self.assertFalse(any("kayboldu" in r for r in c.reasons), c.reasons)
+
     def test_kilit_06_engel_bilgisi_yokken_tetiklenmez(self):
         core = self.enabled_core()
         core.on_obstacle(0.15, float("nan"), True, False)   # bozuk mesaj

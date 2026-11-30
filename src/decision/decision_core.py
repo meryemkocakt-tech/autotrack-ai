@@ -289,6 +289,10 @@ class DecisionCore:
         # Engel kilidi: yakindaki engel bir anda kaybolduysa yeniden baslatilana kadar dur.
         if self.obst_latch is not None and (ds_start or self.start_pressed):
             self.obst_latch = None
+        # Arac zaten durmus ve "basla" bekliyorsa (LB'ye basildi, Driver Station durdurdu) kilide
+        # gerek yok: engeli kaldiran operator zaten yeniden baslatacak.
+        if self.obst_latch is not None and (self.manual or not self.fsm.started):
+            self.obst_latch = None
         if self.obst_latch is not None and not ds_stop:
             ds_stop = ("engel %.2f m'de kayboldu: kontrol edip yeniden Enable verin"
                        % self.obst_latch[1])
