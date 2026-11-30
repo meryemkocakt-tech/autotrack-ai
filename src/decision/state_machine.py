@@ -63,7 +63,11 @@ PARAMS = {
     #   Ilk AVOID_ABORT_M icinde yan serit dolarsa vazgecilir. Sollarken onde engel
     #   AVOID_STOP_M'den yakina gelirse durulur.
     "ENABLE_AVOID": False,
-    "AVOID_SIDE": "sag",         # pistte yan serit SAGDA (23 Kasim)
+    "AVOID_SIDE": "sag",
+    # Serit degistirme ve parkta gidilen yol bu hizla sayilir. 30 Kasim (Sevval, LiDAR ile):
+    # arac 0,2 ve 0,3 komutunda da 0,86 m/s gidiyor; verilen hizla saymak yolu 3-4 kat az
+    # gosteriyordu (park cebini kacirirdi). 0 yapilirsa verilen hiz kullanilir.
+    "REAL_SPEED_MPS": 0.86,         # pistte yan serit SAGDA (23 Kasim)
     "AVOID_START_M": 1.6,
     "AVOID_PASS_M": 2.6,
     "AVOID_RETURN_M": 2.0,
@@ -435,10 +439,12 @@ class DecisionFSM:
         return k
 
     def _travelled(self, t: float) -> float:
-        """Son adimdan beri gidilen yol (m): son verilen hiz x gecen zaman."""
-        if self._last_t is None or t <= self._last_t:
+        """Son adimdan beri gidilen yol (m). Arac gidiyorsa REAL_SPEED_MPS x gecen zaman
+        (30 Kasim: 0,2 ve 0,3 komutunda gercek hiz 0,86 m/s); 0 ise verilen hiz kullanilir."""
+        if self._last_t is None or t <= self._last_t or not self._last_speed:
             return 0.0
-        return self._last_speed * (t - self._last_t)
+        v = self.p.get("REAL_SPEED_MPS") or self._last_speed
+        return v * (t - self._last_t)
 
     def _update(self, inp: Inputs) -> Decision:
         p = self.p

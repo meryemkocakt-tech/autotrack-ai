@@ -89,6 +89,7 @@ decision:
                            # gecti, yoldan cikti. Artik kamera sag seridi gormeden baslamiyor
                            # (AVOID_NEED_RIGHT_LANE). Pistte once bu kapaliyken, sonra acik denenecek.
   AVOID_SIDE: sag
+  REAL_SPEED_MPS: 0.86     # serit degistirme ve parkta yol bu hizla sayilir (30 Kasim: 0,2/0,3 komutunda gercek hiz)
   AVOID_START_M: 1.6
   AVOID_PASS_M: 2.6
   AVOID_RETURN_M: 2.0

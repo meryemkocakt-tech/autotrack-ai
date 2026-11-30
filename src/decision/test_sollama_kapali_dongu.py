@@ -67,7 +67,8 @@ def kos(kutu_x=4.0, kutu_boy=0.30, yan_bos=True, sure=40.0, fsm_ek=None, cfg=Non
     kamera aracin 0,2-1,2 m onunde ve arac kendi seridindeyken onu gorur (26 Kasim kareleri)."""
     cfg = cfg or load_config()
     dp = dict(cfg["decision"])
-    dp.update(ENABLE_AVOID=True, SPEED_AVOID=0.25, SPEED_DRIVE=0.30)
+    # Benzetimde arac verilen hizla gider; yol da verilen hizla sayilsin (pistte REAL_SPEED_MPS 0,86)
+    dp.update(ENABLE_AVOID=True, SPEED_AVOID=0.25, SPEED_DRIVE=0.30, REAL_SPEED_MPS=0)
     dp.update(fsm_ek or {})
     core = DecisionCore(pid=PIDController(**cfg["pid"]), fsm=DecisionFSM(dp),
                         params=dict(cfg["decision_core"], REQUIRE_OBSTACLE=True),
