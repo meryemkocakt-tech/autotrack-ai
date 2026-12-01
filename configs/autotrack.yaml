@@ -198,6 +198,25 @@ lane_offset:
   jump_tol: 0.15           # serit kodu yan serite kilitlenince olcum bu toleransla width kadar atlar
 
 # ---------------------------------------------------------------------------
+# Sevval: bozuk yol gecisi (src/decision/bozuk_yol_gecisi.py, FR-24)
+# Bozuk yolu gorunce saga (yan serite) gecer, donus_mesafe_m sonra kendi seridine doner.
+# 1 Aralik: gecis boyunca serit olcumu kullanilmaz; arac onceden cizilmis yolu, verilen
+# direksiyon + gidilen yoldan hesaplanan konumla izler (30 Kasim: serit kodu gecis sirasinda
+# cizgi degistirip kayboluyordu). Kayma genisligi lane_offset.width'ten gelir.
+# false -> hic calismaz, arac eskisi gibi surer.
+# ---------------------------------------------------------------------------
+bozuk_yol_gecisi:
+  enabled: false
+  gecis_mesafe_m: 1.6      # saga kayma bu kadar yolda biter (0,34 rad direksiyonla en az ~1,6 m)
+  donus_mesafe_m: 2.2      # ~1,2 m onde gorulur + 0,44 bozuk bolge + 0,56 arac boyu
+  donus_gecis_mesafe_m: 1.6  # sola donus bu kadar yolda biter
+  oturma_max_m: 1.2        # donusten sonra serit kodu 2 cizgiyi ortada gormezse en fazla bu kadar duz git
+  sag_serit_sart: true     # kamera sagda serit gormeden gecme (26 Kasim duvar olayi)
+  yedek_hiz_mps: 0.86      # odometri yoksa yol bu hizla tahmin edilir (26-30 Kasim olcumu)
+  tabela_tetik: false      # yol calismasi levhasiyla da basla (esik pistte ayarlanmali)
+  tabela_min_yukseklik_px: 30
+
+# ---------------------------------------------------------------------------
 # Meryem Betul: taniyici (src/perception/detector_node.py)
 # ---------------------------------------------------------------------------
 detector:
