@@ -49,6 +49,11 @@ CORE_PARAMS = {
     # Isaret (Sevval): aci (+) = serit ileride SAGA donuyor -> saga donmeli,
     # yanal (+) = serit ortasi aracin SAGINDA -> saga donmeli. Ikisi ayni yonde toplanir.
     "HEADING_GAIN": 0.0,
+    # 1 Aralik: keskin virajda aci agirligi (0 = kapali). Ayrinti _pid_error'da.
+    "VIRAJ_GAIN": 0.0,
+    "VIRAJ_ACI_BAS": 0.25,
+    "VIRAJ_ACI_TAM": 0.40,
+    "VIRAJ_SUZGEC": 0.25,
     # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
     "DS_TIMEOUT": 0.5,
     # Arac gercekten hareket etmiyorsa (odometri bu hizin altinda) PID integrali biriktirmez.
@@ -184,7 +189,23 @@ class DecisionCore:
         k = self.p.get("HEADING_GAIN", 0.0)
         if not _ok(k) or k == 0.0 or not _ok(heading):
             return lateral
-        return lateral + float(k) * float(heading)
+        k = float(k)
+        # 1 Aralik pist: keskin virajda direksiyon yetmiyordu (aci ~0,4 rad'da komut 0,10).
+        # Virajda aci agirligi VIRAJ_GAIN'e kadar artar; duzde HEADING_GAIN aynen kalir.
+        # "Virajda miyiz" karari anlik aciya degil son ~0,3 sn'nin ortalamasina gore verilir:
+        # viraj cikisinda tek cizgi gorulunce aci tek karede ziplar, bu zikzaga yol aciyordu.
+        a = float(self.p.get("VIRAJ_SUZGEC", 0.25))
+        ort = getattr(self, "_viraj_aci", 0.0)
+        ort = ort + min(1.0, max(0.0, a)) * (abs(float(heading)) - ort)
+        self._viraj_aci = ort
+        kv = self.p.get("VIRAJ_GAIN", 0.0)
+        if _ok(kv) and kv > k:
+            h0 = float(self.p.get("VIRAJ_ACI_BAS", 0.25))
+            h1 = float(self.p.get("VIRAJ_ACI_TAM", 0.40))
+            oran = (ort - h0) / max(1e-6, h1 - h0)
+            oran = min(1.0, max(0.0, oran))
+            k = k + (float(kv) - k) * oran
+        return lateral + k * float(heading)
 
     # ---- her adimda karar ---------------------------------------------------
     def step(self, t: float) -> Command:

@@ -121,6 +121,12 @@ decision_core:
   INTERSECTION_TIMEOUT: 0.5
   REQUIRE_OBSTACLE: true
   HEADING_GAIN: 0.15      # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
+  # 1 Aralik pist (Meryem Nur): keskin virajda aci agirligi artar, duzde HEADING_GAIN gecerli.
+  # 0,6 / 0,20 / 0,35 viraj cikisinda zikzak yapti; 0,45 / 0,25 / 0,40 + suzgecle iki viraj gecti.
+  VIRAJ_GAIN: 0.45         # virajda aci agirligi (0 = kapali)
+  VIRAJ_ACI_BAS: 0.25      # rad: ortalama aci bunu gecince kazanc artmaya baslar
+  VIRAJ_ACI_TAM: 0.40      # rad: bu acida kazanc VIRAJ_GAIN olur
+  VIRAJ_SUZGEC: 0.25       # aci ortalamasi (20 Hz'de ~0,3 sn); 1 = suzgec yok
                           # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
                           # takipcide dogrulandi (sag viraj karelerinde aci +). 26 Kasim pist: 0.3 ile
                           # zikzak, 0.15 ile iki viraj zikzaksiz. Sorun olursa 0 yap.

@@ -161,6 +161,38 @@ class TestKararDugumu(unittest.TestCase):
             all_sensors(core, 0.05, lateral=0.1, heading=bad)
             self.assertAlmostEqual(core.step(0.05).steering, -0.1)
 
+    # ---- virajda aci kazanci (VIRAJ_GAIN, 1 Aralik pist) ---------------------
+    def test_15b_viraj_kazanci_yoksa_eskisi_gibi(self):
+        core = started_core(HEADING_GAIN=0.15)
+        for i in range(10):
+            all_sensors(core, 0.05 * (i + 1), lateral=0.0, heading=0.5)
+            c = core.step(0.05 * (i + 1))
+        self.assertAlmostEqual(c.steering, -0.075)          # -(0.15 * 0.5)
+
+    def test_15c_surekli_buyuk_acida_kazanc_artar(self):
+        core = started_core(HEADING_GAIN=0.15, VIRAJ_GAIN=0.45)
+        for i in range(20):                                 # 1 sn virajda
+            all_sensors(core, 0.05 * (i + 1), lateral=0.0, heading=0.5)
+            c = core.step(0.05 * (i + 1))
+        self.assertAlmostEqual(c.steering, -0.225, places=3)  # -(0.45 * 0.5)
+
+    def test_15d_tek_karelik_aci_ziplamasi_kazanci_acmaz(self):
+        core = started_core(HEADING_GAIN=0.15, VIRAJ_GAIN=0.45)
+        for i in range(10):                                 # duz yol
+            all_sensors(core, 0.05 * (i + 1), lateral=0.0, heading=0.02)
+            core.step(0.05 * (i + 1))
+        all_sensors(core, 0.55, lateral=0.0, heading=0.56)  # tek karede ziplama
+        self.assertAlmostEqual(core.step(0.55).steering, -0.15 * 0.56, places=3)
+
+    def test_15e_duzde_viraj_kazanci_etkisiz(self):
+        a = started_core(HEADING_GAIN=0.15)
+        b = started_core(HEADING_GAIN=0.15, VIRAJ_GAIN=0.45)
+        for i, h in enumerate([0.05, -0.1, 0.15, -0.2, 0.1] * 4):
+            t = 0.05 * (i + 1)
+            all_sensors(a, t, lateral=0.02, heading=h)
+            all_sensors(b, t, lateral=0.02, heading=h)
+            self.assertAlmostEqual(a.step(t).steering, b.step(t).steering)
+
     @unittest.skipIf(PIDController is None, "Esma'nin PID'i bu dalda yok")
     def test_16_gercek_pid_ile_viraj_yonu(self):
         core = started_core(PIDController(), HEADING_GAIN=0.3)
