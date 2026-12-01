@@ -127,6 +127,7 @@ class TestKararDugumu(unittest.TestCase):
 
     def test_11_kavsakta_donuste_direksiyonu_durum_makinesi_verir(self):
         core = started_core()
+        core.fsm.p["ENABLE_TURNS"] = True
         all_sensors(core, 0.05, lateral=0.10,
                     dets=[Detection("sign_turn_left", 0.9, cx=900, h=120)])
         core.step(0.05)
@@ -369,6 +370,94 @@ class TestIntegralBirikmesi(unittest.TestCase):
         core.on_odom(0.05, 0.0)
         core.step(0.05)
         self.assertTrue(pid.last_integrate)
+
+
+class TestEngelKilidi(unittest.TestCase):
+    """26 Kasim: tampona yaklasan engel govde filtresine dusup "yok" oluyordu, arac carpti."""
+
+    def enabled_core(self, **params):
+        core = DecisionCore(FakePID(), params=params or None)
+        for t, v in ((0.0, 1), (0.05, 2), (0.10, 2)):
+            all_sensors(core, t)
+            core.on_ds(t, v)
+            core.step(t)
+        return core
+
+    def step(self, core, t, obstacle, ds=2):
+        all_sensors(core, t, obstacle=obstacle)
+        core.on_ds(t, ds)
+        return core.step(t)
+
+    def test_kilit_01_yakindaki_engel_kaybolunca_durur(self):
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.28)
+        c = self.step(core, 0.20, 10.0)             # engel bir anda "yok"
+        self.assertEqual((c.state, c.speed), (STOP, 0.0))
+        self.assertTrue(any("kayboldu" in r for r in c.reasons))
+        c = self.step(core, 2.00, 10.0)             # sonra da devam etmez
+        self.assertEqual(c.state, STOP)
+
+    def test_kilit_02_yeniden_enable_ile_devam(self):
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.28)
+        self.step(core, 0.20, 10.0)
+        self.step(core, 0.25, 10.0, ds=1)           # Disable
+        c = self.step(core, 0.30, 10.0, ds=2)       # Enable
+        self.assertEqual(c.state, SLOW_DOWN)        # once 0,8 sn yavas (engel az once yakindaydi)
+        self.assertEqual(self.step(core, 1.20, 10.0).state, DRIVE)
+
+    def test_kilit_03_uzaklasan_engel_kilitlemez(self):
+        core = self.enabled_core()
+        t = 0.15
+        for d in (0.28, 0.40, 0.50, 0.58, 0.68, 0.80, 0.95, 1.30, 10.0, 10.0):
+            c = self.step(core, t, d)
+            t += 0.1
+        self.assertNotEqual(c.state, STOP)
+        self.assertEqual(self.step(core, t + 1.0, 10.0).state, DRIVE)
+
+    def test_kilit_04_joystick_start_ile_de_acilir(self):
+        core = started_core()                       # Driver Station yok
+        all_sensors(core, 0.05, obstacle=0.28)
+        core.step(0.05)
+        all_sensors(core, 0.10, obstacle=10.0)
+        self.assertEqual(core.step(0.10).state, STOP)
+        all_sensors(core, 0.15, obstacle=10.0)
+        core.on_joy(0.15, lb_pressed=False, start_pressed=True)
+        self.assertEqual(core.step(0.15).state, SLOW_DOWN)    # kilit acildi, kisa sure yavas
+        all_sensors(core, 1.0, obstacle=10.0)
+        self.assertEqual(core.step(1.0).state, DRIVE)
+
+    def test_kilit_05_kapaliyken_eski_davranis(self):
+        core = self.enabled_core(ENABLE_CLOSE_LATCH=False)
+        self.step(core, 0.15, 0.28)
+        self.assertNotEqual(self.step(core, 0.20, 10.0).state, STOP)
+
+    def test_kilit_07_0_6_m_den_sicrama_da_kilitler(self):
+        # 26 Kasim 17:06 kaydi: 0,54 / 0,61 m'de STOP, sonra 1,42 m "uzak" -> arac gitmisti
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.54)
+        self.step(core, 0.25, 0.58)
+        c = self.step(core, 0.35, 1.42)
+        self.assertEqual((c.state, c.speed), (STOP, 0.0))
+
+    def test_kilit_08_lb_ile_durmusken_kilit_kurulmaz(self):
+        # Sanal tur (tests/test_integration_lap.py): LB'ye basilip engel kaldirilinca arac zaten
+        # "basla" bekliyor; ayrica kilit mesaji cikmasin.
+        core = self.enabled_core()
+        self.step(core, 0.15, 0.40)
+        core.on_joy(0.20, lb_pressed=True, start_pressed=False)
+        all_sensors(core, 0.20, obstacle=0.40)
+        core.step(0.20)
+        core.on_joy(0.30, lb_pressed=False, start_pressed=False)
+        all_sensors(core, 0.30, obstacle=5.0)
+        c = core.step(0.30)
+        self.assertEqual(c.state, STOP)
+        self.assertFalse(any("kayboldu" in r for r in c.reasons), c.reasons)
+
+    def test_kilit_06_engel_bilgisi_yokken_tetiklenmez(self):
+        core = self.enabled_core()
+        core.on_obstacle(0.15, float("nan"), True, False)   # bozuk mesaj
+        self.assertEqual(self.step(core, 0.20, 10.0).state, DRIVE)
 
 
 if __name__ == "__main__":
