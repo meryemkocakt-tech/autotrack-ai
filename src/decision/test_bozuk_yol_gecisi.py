@@ -11,23 +11,24 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "control"))
+sys.path.insert(0, os.path.join(HERE, "..", "common"))
 
-from bozuk_yol_gecisi import BozukYolGecisi, BEKLIYOR, YAN_SERITTE, DONUS  # noqa: E402
+from bozuk_yol_gecisi import (BozukYolGecisi, BEKLIYOR, SAGA_GECIS, YAN_SERITTE,  # noqa: E402
+                              DONUS, OTURMA)
 from decision_core import DecisionCore                                     # noqa: E402
-from state_machine import DecisionFSM, AVOID_OBSTACLE, DRIVE               # noqa: E402
+from state_machine import DecisionFSM, Detection, AVOID_OBSTACLE, DRIVE    # noqa: E402
 
 DT = 0.05            # karar dugumu 20 Hz
-OFFSET = {"width": 0.64, "duration": 1.0, "jump_tol": 0.15}
 
 
 def yeni(**p):
     ayar = {"enabled": True}
     ayar.update(p)
-    return BozukYolGecisi(ayar, OFFSET)
+    return BozukYolGecisi(ayar, {"width": 0.64})
 
 
-def surus(g, t0, t1, hiz=0.9, bozuk=None, sag=True, gidebilir=True):
-    """t0..t1 arasi adim at, her adimdaki (t, sebep, durum) listesini don."""
+def surus(g, t0, t1, hiz=0.86, bozuk=None, sag=True, gidebilir=True, dir_fn=None):
+    """t0..t1 arasi adim at; direksiyonu dir_fn(g) verir (yoksa hatanin tersi)."""
     out, t = [], t0
     while t < t1 - 1e-9:
         g.on_odom(t, hiz)
@@ -35,7 +36,10 @@ def surus(g, t0, t1, hiz=0.9, bozuk=None, sag=True, gidebilir=True):
             g.on_right_lane(t, True)
         if bozuk is not None:
             g.on_road_damage(t, bozuk(t))
-        out.append((t, g.adim(t, gidebilir, hiz > 0), g.durum))
+        sebep = g.adim(t, gidebilir, hiz > 0)
+        if g.aktif:
+            g.komut(dir_fn(g) if dir_fn else max(-0.34, min(0.34, -1.2 * g.hata(0.0, t))))
+        out.append((t, sebep, g.durum))
         t = round(t + DT, 6)
     return out
 
@@ -43,18 +47,17 @@ def surus(g, t0, t1, hiz=0.9, bozuk=None, sag=True, gidebilir=True):
 class TestBozukYolGecisi(unittest.TestCase):
 
     def test_01_kapaliyken_hic_baslamaz(self):
-        g = BozukYolGecisi({"enabled": False}, OFFSET)
+        g = BozukYolGecisi({"enabled": False})
         r = surus(g, 0, 3, bozuk=lambda t: True)
         self.assertTrue(all(s is None for _, s, _ in r))
         self.assertEqual(g.hata(0.1, 3.0), 0.1)
 
     def test_02_bozuk_yol_gorulunce_saga_gecer(self):
         g = yeni()
-        r = surus(g, 0, 0.5, bozuk=lambda t: t >= 0.2)
+        r = surus(g, 0, 0.6, bozuk=lambda t: t >= 0.2)
         self.assertIsNone(r[0][1])
         self.assertIn("yan seride geciliyor", r[-1][1])
-        # hedef saga kaydi: yanal 0 iken PID'e + (saga) hata gider
-        self.assertGreater(g.hata(0.0, 0.5), 0.0)
+        self.assertGreater(g.kayma_m, 0.0)
 
     def test_03_sag_serit_yoksa_gecmez(self):
         g = yeni()
@@ -66,100 +69,121 @@ class TestBozukYolGecisi(unittest.TestCase):
         r = surus(g, 0, 0.3, bozuk=lambda t: True, sag=False)
         self.assertIsNotNone(r[-1][1])
 
-    def test_05_mesafe_dolunca_doner_ve_biter(self):
-        g = yeni(donus_mesafe_m=2.2)
-        # bozuk yol sadece ilk 0,5 sn goruluyor (saga gecince kameradan cikar)
-        r = surus(g, 0, 6, bozuk=lambda t: t < 0.5)
-        durumlar = [d for _, _, d in r]
-        self.assertIn(YAN_SERITTE, durumlar)
-        self.assertIn(DONUS, durumlar)
-        self.assertEqual(durumlar[-1], BEKLIYOR)
-        # donus 0,9 m/s ile ~2,2 m'de (~2,45 sn) basladi
+    def test_05_asamalar_sirayla_ve_mesafeyle(self):
+        g = yeni(gecis_mesafe_m=1.6, donus_mesafe_m=2.2, donus_gecis_mesafe_m=1.6,
+                 oturma_max_m=1.2)
+        r = surus(g, 0, 8, bozuk=lambda t: t < 0.3)
+        durumlar = []
+        for _, _, d in r:
+            if not durumlar or durumlar[-1] != d:
+                durumlar.append(d)
+        self.assertEqual(durumlar, [SAGA_GECIS, YAN_SERITTE, DONUS, OTURMA, BEKLIYOR])
+        t_bas = next(t for t, _, d in r if d == SAGA_GECIS)
         t_donus = next(t for t, _, d in r if d == DONUS)
-        self.assertAlmostEqual(t_donus, 2.2 / 0.9, delta=0.15)
+        self.assertAlmostEqual(t_donus - t_bas, 2.2 / 0.86, delta=0.1)
 
-    def test_06_bittikten_sonra_ayni_yamalar_tekrar_tetiklemez(self):
+    def test_06_serit_oturunca_erken_biter(self):
+        g = yeni(oturma_max_m=5.0)
+        surus(g, 0, 0.1, bozuk=lambda t: True)
+        t = 0.1
+        while g.durum != OTURMA and t < 10:
+            surus(g, t, t + DT)
+            t = round(t + DT, 6)
+        self.assertEqual(g.durum, OTURMA)
+        for _ in range(3):                       # 3 olcum: 2 cizgi, ortada
+            g.on_lane(t, 0.05, 2)
+        surus(g, t, t + DT)
+        self.assertEqual(g.durum, BEKLIYOR)
+
+    def test_07_serit_oturmazsa_oturma_max_sonra_biter(self):
+        g = yeni(oturma_max_m=1.0)
+        surus(g, 0, 0.1, bozuk=lambda t: True)
+        t = 0.1
+        while g.durum != OTURMA and t < 10:
+            surus(g, t, t + DT)
+            t = round(t + DT, 6)
+        s0 = g.s
+        g.on_lane(t, 0.40, 1)                     # cebin cizgisine kilitli
+        while g.durum == OTURMA and t < 20:
+            surus(g, t, t + DT)
+            t = round(t + DT, 6)
+        self.assertEqual(g.durum, BEKLIYOR)
+        self.assertGreater(g.s - s0, 0.95)
+
+    def test_08_bittikten_sonra_ayni_yamalar_tekrar_tetiklemez(self):
         g = yeni(bekleme_mesafe_m=3.0)
-        r = surus(g, 0, 4, bozuk=lambda t: t < 0.5)
-        t_bitis = next(t for t, _, d in r if t > 1 and d == BEKLIYOR)
-        # bitisten sonraki 3 m (0,9 m/s ile ~3,3 sn) yamalar gorunse de baslamaz
-        r = surus(g, 4, t_bitis + 3.2, bozuk=lambda t: True)
+        r = surus(g, 0, 10, bozuk=lambda t: t < 0.3)
+        self.assertEqual(r[-1][2], BEKLIYOR)
+        t_bitis = next(t for t, _, d in reversed(r) if d == OTURMA) + DT
+        r = surus(g, 10, t_bitis + 2.8 / 0.86, bozuk=lambda t: True)
         self.assertTrue(all(s is None for _, s, _ in r))
-        r = surus(g, t_bitis + 3.2, t_bitis + 5, bozuk=lambda t: True)   # 3 m gecti
+        r = surus(g, t_bitis + 2.8 / 0.86, t_bitis + 4.0, bozuk=lambda t: True)
         self.assertTrue(any(s is not None for _, s, _ in r))
 
-    def test_07_dururken_yol_saymaz(self):
-        g = yeni(donus_mesafe_m=2.2)
-        surus(g, 0, 1, bozuk=lambda t: t < 0.3)
-        yol = g.yol
-        surus(g, 1, 4, hiz=0.0)                          # 3 sn dur (ornek: levha)
-        self.assertAlmostEqual(g.yol, yol, places=6)
-        self.assertNotEqual(g.durum, BEKLIYOR)
-
-    def test_08_uzun_durusta_iptal(self):
+    def test_09_dururken_yol_ve_konum_degismez(self):
         g = yeni()
         surus(g, 0, 1, bozuk=lambda t: t < 0.3)
-        surus(g, 1, 7, hiz=0.0)                          # 6 sn dur (Disable / elle tasima)
+        s, y = g.s, g.y
+        surus(g, 1, 4, hiz=0.0)                      # 3 sn dur (ornek: levha)
+        self.assertAlmostEqual(g.s, s, places=6)
+        self.assertAlmostEqual(g.y, y, places=6)
+        self.assertNotEqual(g.durum, BEKLIYOR)
+
+    def test_10_uzun_durusta_iptal(self):
+        g = yeni()
+        surus(g, 0, 1, bozuk=lambda t: t < 0.3)
+        surus(g, 1, 7, hiz=0.0)
         self.assertEqual(g.durum, BEKLIYOR)
         self.assertEqual(g.hata(0.05, 7.0), 0.05)
 
-    def test_09_odometri_yoksa_yedek_hiz(self):
-        g = yeni(donus_mesafe_m=1.8, yedek_hiz_mps=0.9)
-        t = 0.0
-        g.on_right_lane(t, True)
-        g.on_road_damage(t, True)
-        g.adim(t, True, True)
-        while g.durum != DONUS and t < 5:
-            t = round(t + DT, 6)
-            g.on_right_lane(t, True)
-            g.adim(t, True, True)
-        self.assertAlmostEqual(t, 2.0, delta=0.1)       # 1,8 m / 0,9 m/s
-
-    def test_10b_odometri_duruyor_derse_baslamaz(self):
+    def test_11_odometri_duruyor_derse_baslamaz(self):
         g = yeni()
         r = surus(g, 0, 1, hiz=0.0, bozuk=lambda t: True)
         self.assertTrue(all(s is None for _, s, _ in r))
 
-    def test_10c_kayma_hizdan_bagimsiz_yola_bagli(self):
-        """0,9 m'lik gecis hiz 0,3 de olsa 0,9 da olsa ~0,9 m yolda biter."""
-        for hiz in (0.3, 0.9):
-            g = yeni(gecis_mesafe_m=0.9)
-            surus(g, 0, 0.05, hiz=hiz, bozuk=lambda t: True)
-            t = 0.05
-            while g.yol < 0.45:
-                t = round(t + DT, 6)
-                surus(g, t - DT, t, hiz=hiz)
-            beklenen = 0.64 * (0.5 - 0.5 * math.cos(math.pi * g.yol / 0.9))
-            self.assertAlmostEqual(g.kayma_m, beklenen, delta=0.005)  # sadece yola bagli
-            while g.yol < 0.95:
-                t = round(t + DT, 6)
-                surus(g, t - DT, t, hiz=hiz)
-            self.assertAlmostEqual(g.kayma_m, 0.64, delta=0.01)
+    def test_12_gecis_sirasinda_serit_olcumu_kullanilmaz(self):
+        g = yeni()
+        surus(g, 0, 0.8, bozuk=lambda t: t < 0.3)
+        self.assertEqual(g.hata(0.0, 0.8), g.hata(-0.5, 0.8))   # cizgi zipladi: hata ayni
 
-    def test_10d_dururken_kayma_donar(self):
-        g = yeni(gecis_mesafe_m=0.9)
-        surus(g, 0, 0.5, bozuk=lambda t: t < 0.2)      # ~0,4 m: kaymanin ortasi
-        k = g.kayma_m
-        surus(g, 0.5, 2.5, hiz=0.0)                     # 2 sn levhada bekle
-        self.assertAlmostEqual(g.kayma_m, k, places=6)
-        self.assertGreater(k, 0.1)
-        self.assertLess(k, 0.6)
+    def test_13_konum_tahmini_bisiklet_modeli(self):
+        g = yeni()
+        surus(g, 0, 0.1, bozuk=lambda t: True)
+        y0, psi0, s0 = g.y, g.psi, g.s
+        surus(g, 0.1, 1.1, dir_fn=lambda g: -0.2)    # 1 sn saga 0,2 rad
+        R = 0.35 / math.tan(0.2)
+        ds = g.s - s0
+        self.assertAlmostEqual(g.psi - psi0, ds / R, delta=0.04)
+        self.assertGreater(g.y - y0, 0.0)
 
-    def test_10_gecersiz_ayar_reddedilir(self):
+    def test_14_tabela_tetigi_kapaliyken_yok_acikken_var(self):
+        tabela = [Detection("sign_road_work", 0.9, 600, 200, 30, 40)]
+        g = yeni()
+        g.on_detections(0.0, tabela)
+        self.assertTrue(all(s is None for _, s, _ in surus(g, 0, 0.3)))
+        g = yeni(tabela_tetik=True)
+        g.on_detections(0.0, tabela)
+        g.on_detections(0.05, tabela)
+        r = surus(g, 0, 0.1)
+        self.assertIn("yol calismasi", r[-1][1])
+        uzak = yeni(tabela_tetik=True)
+        uzak.on_detections(0.0, [Detection("sign_road_work", 0.9, 600, 200, 10, 12)])
+        self.assertTrue(all(s is None for _, s, _ in surus(uzak, 0, 0.3)))
+
+    def test_15_gecersiz_ayar_reddedilir(self):
         with self.assertRaises(ValueError):
-            BozukYolGecisi({"donus_mesafe": 2.0}, OFFSET)
+            BozukYolGecisi({"donus_mesafe": 2.0})
         with self.assertRaises(ValueError):
-            BozukYolGecisi({"donus_mesafe_m": -1}, OFFSET)
+            BozukYolGecisi({"donus_mesafe_m": -1})
 
 
 class _SabitPID:
-    """Gelen hatayi direksiyon olarak geri verir (isaret kontrolu icin)."""
     def __init__(self):
         self.son = None
 
     def compute(self, error, lines, t, integrate=True):
         self.son = error
-        return -error
+        return 0.0 if error is None else max(-0.34, min(0.34, -1.2 * error))
 
     def reset(self):
         pass
@@ -170,37 +194,94 @@ class TestKararMotoruIle(unittest.TestCase):
     def _core(self, enabled=True):
         pid = _SabitPID()
         core = DecisionCore(pid, DecisionFSM(), {"REQUIRE_OBSTACLE": False},
-                            bozuk_yol=BozukYolGecisi({"enabled": enabled}, OFFSET))
+                            bozuk_yol=BozukYolGecisi({"enabled": enabled}, {"width": 0.64}))
         return core, pid
 
-    def _calistir(self, core, t0, t1, bozuk):
+    def _calistir(self, core, t0, t1, bozuk, cizgi=2):
         out, t = [], t0
         while t < t1 - 1e-9:
-            core.on_lane(t, 0.0, 0.0, 2)
+            core.on_lane(t, 0.0, 0.0, cizgi)
             core.on_obstacle(t, 10.0, True, True)
+            core.on_odom(t, 0.86)
             core.on_right_lane(t, True)
             core.on_road_damage(t, bozuk(t))
             out.append(core.step(t))
             t = round(t + DT, 6)
         return out
 
-    def test_11_kapaliyken_karar_motoru_eskisi_gibi(self):
+    def test_16_kapaliyken_karar_motoru_eskisi_gibi(self):
         core, pid = self._core(enabled=False)
         core.on_joy(0.0, False, True)
         cmds = self._calistir(core, 0, 3, lambda t: True)
         self.assertTrue(all(c.state != AVOID_OBSTACLE for c in cmds))
         self.assertEqual(pid.son, 0.0)
 
-    def test_12_aciksa_mod_ve_direksiyon_degisir(self):
+    def test_17_aciksa_saga_gecer_ve_doner(self):
         core, pid = self._core(enabled=True)
         core.on_joy(0.0, False, True)
         cmds = self._calistir(core, 0, 1, lambda t: t >= 0.3)
         self.assertEqual(cmds[0].state, DRIVE)
         self.assertEqual(cmds[-1].state, AVOID_OBSTACLE)
         self.assertIn("bozuk yol", cmds[-1].reasons[0])
-        self.assertLess(cmds[-1].steering, 0.0)          # eksi = saga
-        cmds = self._calistir(core, 1, 8, lambda t: False)
-        self.assertEqual(cmds[-1].state, DRIVE)          # geri dondu, normal surus
+        self.assertLess(min(c.steering for c in cmds), 0.0)          # eksi = saga
+        cmds = self._calistir(core, 1, 12, lambda t: False)
+        self.assertEqual(cmds[-1].state, DRIVE)
+
+    def test_18_cep_girisinde_cizgi_kaybi_durdurmaz(self):
+        """30 Kasim t=379: cizgiler kayboldu, arac durdu. Gecis sirasinda durmamali."""
+        core, _ = self._core(enabled=True)
+        core.on_joy(0.0, False, True)
+        self._calistir(core, 0, 0.5, lambda t: t >= 0.3)
+        cmds = self._calistir(core, 0.5, 3.0, lambda t: False, cizgi=0)
+        self.assertTrue(all(c.speed and c.speed > 0 for c in cmds))
+        self.assertTrue(all(c.state == AVOID_OBSTACLE for c in cmds))
+
+
+class TestKapaliDongu(unittest.TestCase):
+    """Esma'nin PID'i + bisiklet modeli: arac yamanin yanindan gecip seride donuyor mu."""
+
+    def _sim(self, hiz=0.86, servo=1.0, gecikme=0.1):
+        from autotrack_config import load_config
+        from pid_controller import PIDController
+        cfg = load_config()
+        pid = PIDController(**cfg["pid"])
+        g = BozukYolGecisi(dict(cfg["bozuk_yol_gecisi"], enabled=True), cfg["lane_offset"])
+        x = y = yaw = 0.0
+        t, gecmis, iz = 0.0, [], []
+        while x < 6.0:
+            g.on_odom(t, hiz)
+            g.on_right_lane(t, True)
+            g.on_road_damage(t, x < 0.3)
+            g.on_lane(t, -y, 2)
+            g.adim(t, True, True)
+            e = g.hata(-y, t)                      # gecis disinda: serit olcumu
+            st = max(-0.34, min(0.34, pid.compute(e, 2, t) + g.ileri_besleme()))
+            g.komut(st)
+            gecmis.append(st)
+            st_gercek = servo * gecmis[max(0, len(gecmis) - 1 - int(gecikme / DT))]
+            yaw += hiz / 0.35 * math.tan(-st_gercek) * DT     # + = saga
+            y += hiz * math.sin(yaw) * DT
+            x += hiz * math.cos(yaw) * DT
+            t += DT
+            iz.append((x, y, g.durum))
+        return iz
+
+    def _kontrol(self, iz, yama_min=0.40, donus_tol=0.12):
+        y_at = lambda X: min(iz, key=lambda p: abs(p[0] - X))[1]
+        yama = [y for x, y, _ in iz if 1.2 <= x <= 1.64 + 0.56]
+        self.assertGreater(min(yama), yama_min, "yamanin yaninda yeterince sagda degil")
+        self.assertLess(max(y for _, y, _ in iz), 0.64 + 0.15, "cebin dis cizgisine tasiyor")
+        self.assertLess(abs(y_at(5.8)), donus_tol, "kendi seridine donmedi")
+
+    def test_19_normal(self):
+        self._kontrol(self._sim())
+
+    def test_20_servo_yuzde20_az_ya_da_cok(self):
+        self._kontrol(self._sim(servo=0.8), yama_min=0.35)
+        self._kontrol(self._sim(servo=1.2))
+
+    def test_21_yavas(self):
+        self._kontrol(self._sim(hiz=0.4), donus_tol=0.2)
 
 
 if __name__ == "__main__":

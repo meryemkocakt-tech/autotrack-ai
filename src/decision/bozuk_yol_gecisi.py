@@ -1,5 +1,5 @@
 """
-AutoTrack AI - Bozuk yol gecisi (FR-24, pist 27 Kasim)
+AutoTrack AI - Bozuk yol gecisi (FR-24)
 Sorumlu: Sevval Boyraz
 
 ROS gerektirmez. decision_core her adimda bunu cagirir. Kapaliyken (enabled: false)
@@ -8,91 +8,113 @@ hicbir sey yapmaz; karar motoru eskisi gibi calisir.
 Pist: kendi seridimizde bozuk yol yamalari var, hemen saginda 3 m'lik yan serit (cep).
   yan serit basi -> ilk yama 1,32 m; bozuk bolge 0,44 m; son yama -> yan serit sonu 1,60 m
 
-Akis:
-  1) BEKLIYOR      kamera bozuk yol gordu (road_damage) VE sagda serit var (right_lane)
-                   VE arac gercekten gidiyor
-  2) SAGA_GECIS    hedef gecis_mesafe_m boyunca yumusakca 0 -> +0,64 m (saga) kayar
-  3) YAN_SERITTE   arac yan seritte duz gider
-  4) DONUS         donus_mesafe_m gidilince hedef donus_gecis_mesafe_m boyunca 0'a doner
-  5) bitti         bekleme_mesafe_m boyunca yeniden baslamaz (ayni yamalar tekrar tetiklemesin)
+1 Aralik surumu: PLANLI YOL + KONUM TAHMINI
+-------------------------------------------
+30 Kasim pistinde gecis serit kodunun olcumune gore yapiliyordu ve iki kez bozuldu:
+  - 1. deneme (t=307): serit kodu gecis sirasinda cizgi degistirdi (2 -> 1 cizgi, yanal
+    -0,16 -> -0,50 -> -0,20), direksiyon saga-sola sallandi. Konum tahminine gore arac
+    0,64 m yerine sadece ~0,35 m saga gecti ve kendi seridine 26 derece yamuk dondu.
+  - 2. deneme (t=378): cep girisinde cizgiler kayboldu; karar kodu direksiyonu 0'a
+    cekti, arac 38 derece aciyla saga gidip seritten cikti (tahmin: 1 m saga).
+Bu surumde gecis boyunca serit olcumune guvenilmez. Arac onceden cizilmis bir yolu izler:
+  y(s): 0 -> 0,64 m (gecis_mesafe_m), duz, donus_mesafe_m'de 0,64 -> 0 (donus_gecis_mesafe_m)
+Aracin bu yola gore nerede oldugu, verilen direksiyon ve gidilen yoldan hesaplanir
+(bisiklet modeli, dingil 0,35 m). Cizgi kaybolsa da arac plani izlemeye devam eder.
+Donus bitince "oturma": serit kodu iki cizgiyi aracin ortasina yakin gorene kadar
+(ya da oturma_max_m gidilene kadar) arac duz gitmeye devam eder, sonra serit takibine doner.
 
-Neden her sey MESAFEYE bagli (sureye degil):
-  - Arac 0,3 komutunda gercekte ~0,9 m/s gidiyor (26 Kasim LiDAR olcumu). Sureyle
-    yapilan kayma (Esma'nin lane_offset.duration 1,5 s) 1,3 m yol tutuyor; yama 1,2 m
-    onde goruldugu icin arac yamaya vardiginda ancak ~27 cm saga kaymis oluyordu.
-  - Mesafeyle kayma hiz ne olursa olsun yamadan once biter; arac durursa (levha,
-    engel) kayma da durur, kalkinca kaldigi yerden devam eder.
-  - Donus da mesafeyle: saga gecince yamalar kameraya gore sol seritte kalir ve
-    bozuk yol isareti erkenden "bitti" der; ona guvenilemez.
-Gidilen yol odometriden toplanir; odometri yoksa yedek_hiz_mps x sure kullanilir.
-Kaymayi Esma'nin LaneOffset sinifi yapar (yumusak rampa + yan serite kilitlenme duzeltmesi);
-ona "zaman" yerine gidilen yol verilir.
+Direksiyon: PID (plana gore hata) + ileri besleme (planin egriligi icin gereken aci).
+Fizik siniri: direksiyon en fazla ~0,34 rad, yama ~1,2 m onde gorulur. Simulasyonda
+(Esma'nin PID'i, 0,86 m/s, 0,1 sn gecikme) arac yamanin basinda ~0,58 m saga kaymis,
+en fazla 0,76 m'ye cikiyor (cebin dis cizgisi ~0,96 m); direksiyon %20 az donerse 0,44 m.
+
+Tetik: (a) kamera bozuk yol (road_damage) VE sagda serit (right_lane), ya da
+(b) istege bagli: yol calismasi levhasi (tabela_tetik, varsayilan kapali; esik pistte
+ayarlanmali, 30 Kasim kayitlarinda levha gecis aninda gorulmemisti).
 """
 
 import math
-import os
-import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "control"))
-from lane_offset import LaneOffset  # noqa: E402  (Esma, src/control)
 
 DEFAULTS = {
     "enabled": False,
-    "gecis_mesafe_m": 0.9,       # saga kayma bu kadar yolda biter (yama ~1,2 m onde gorulur)
-    "donus_gecis_mesafe_m": 1.1, # geri kayma bu kadar yolda biter (biraz daha yumusak)
+    "kayma_m": 0.64,             # yan seride kayma (serit genisligi)
+    "gecis_mesafe_m": 1.6,       # saga kayma bu kadar yolda biter
     "donus_mesafe_m": 2.2,       # gorulduktan sonra bu kadar gidince donuse basla
-                                 # (~1,2 m onde + 0,44 bozuk bolge + 0,56 arac boyu)
+    "donus_gecis_mesafe_m": 1.6, # geri kayma bu kadar yolda biter
+    "oturma_max_m": 1.2,         # donusten sonra serit kodu oturmazsa en fazla bu kadar duz git
+    "oturma_yanal_m": 0.15,      # serit kodu |yanal| bundan kucuk ve 2 cizgi gorurse oturdu
+    "oturma_kare": 3,            # ...bu kadar olcum ust uste
+    "aci_kazanci": 0.6,          # PID hatasi = (hedef y - y) + aci_kazanci x (hedef aci - aci)
+    "dingil_m": 0.35,
     "sag_serit_sart": True,      # saga gecis icin kamera sagda serit gormus olmali
-    "sag_serit_pencere_s": 2.0,  # sag serit son bu kadar sn icinde gorulduyse yeter
-    "bozuk_timeout_s": 0.5,      # road_damage mesaji bundan eskiyse yok say
-    "yedek_hiz_mps": 0.9,        # odometri yoksa gidilen yol bu hizla tahmin edilir
+    "sag_serit_pencere_s": 2.0,
+    "bozuk_timeout_s": 0.5,
+    "yedek_hiz_mps": 0.86,       # odometri yoksa (26-30 Kasim: 0,2-0,3 komutunda 0,86 m/s)
     "odom_timeout_s": 0.5,
-    "max_sure_s": 10.0,          # gecis bundan uzun surerse (takildi) yine geri don
+    "max_sure_s": 12.0,          # gecis bundan uzun surerse yine birak
     "bekleme_mesafe_m": 3.0,     # bittikten sonra bu kadar yol yeniden baslamaz
-    "durus_iptal_s": 5.0,        # gecis sirasinda arac bu kadar sn durursa (Disable, elle
-                                 # tasima) gecis iptal: tekrar kalkinca eski kaydirma kalmasin
+    "durus_iptal_s": 5.0,        # gecis sirasinda bu kadar sn durursa iptal
+    "tabela_tetik": False,       # yol calismasi levhasiyla da basla
+    "tabela_sinif": "sign_road_work",
+    "tabela_min_skor": 0.70,
+    "tabela_min_yukseklik_px": 30.0,  # levha kutusu bu kadar buyukse yeterince yakin (pistte ayarla)
 }
-_BOOL = ("enabled", "sag_serit_sart")
+_BOOL = ("enabled", "sag_serit_sart", "tabela_tetik")
+_STR = ("tabela_sinif",)
 
-BEKLIYOR, SAGA_GECIS, YAN_SERITTE, DONUS = "bekliyor", "saga_geciliyor", "yan_seritte", "donuluyor"
+BEKLIYOR, SAGA_GECIS, YAN_SERITTE, DONUS, OTURMA = (
+    "bekliyor", "saga_geciliyor", "yan_seritte", "donuluyor", "seride_oturuyor")
 
 
 def _ok(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _rampa(s, d):
+    """0..1 arasi yumusak (kosinus) rampa, egimi (1/m) ve egriligi (1/m^2)."""
+    if s <= 0.0 or s >= d:
+        return (0.0 if s <= 0.0 else 1.0), 0.0, 0.0
+    k = math.pi / d
+    return 0.5 - 0.5 * math.cos(k * s), 0.5 * k * math.sin(k * s), 0.5 * k * k * math.cos(k * s)
+
+
 class BozukYolGecisi:
     def __init__(self, params=None, offset_params=None):
         self.p = dict(DEFAULTS)
+        op = dict(offset_params or {})
+        if _ok(op.get("width")):
+            self.p["kayma_m"] = float(op["width"])          # Esma'nin lane_offset.width
         for k, v in (params or {}).items():
             if k not in DEFAULTS:
                 raise ValueError("bilinmeyen ayar: bozuk_yol_gecisi.%s" % k)
             if k in _BOOL:
                 self.p[k] = bool(v)
+            elif k in _STR:
+                self.p[k] = str(v)
             elif not _ok(v) or v <= 0:
                 raise ValueError("gecersiz ayar: bozuk_yol_gecisi.%s = %r" % (k, v))
             else:
                 self.p[k] = float(v)
-        # Esma'nin ayarlarindan sadece genislik ve kilitlenme toleransi alinir; kayma
-        # suresi yerine burada mesafe kullanilir (yukariya bak).
-        op = dict(offset_params or {})
-        self.offset = LaneOffset(width=op.get("width", 0.64),
-                                 jump_tol=op.get("jump_tol", 0.15),
-                                 duration=self.p["gecis_mesafe_m"])
         self.bozuk = None        # (t, bool)
         self.sag_son = None      # sag seridin en son goruldugu an
+        self.tabela_son = None   # levhanin yeterince yakin en son goruldugu an
         self.odom = None         # (t, hiz)
+        self.serit = None        # (t, yanal, cizgi sayisi)
         self.reset()
 
     def reset(self):
         self.durum = BEKLIYOR
+        self.tetik = None
         self.t_bas = None
-        self.t_donus = None
-        self.yol = 0.0           # gecis basladiktan sonra gidilen yol (m); kaymanin "saati"
-        self.bekleme = 0.0       # bittikten sonra kalan bekleme yolu (m)
+        self.s = 0.0             # gecis basladiktan sonra gidilen yol (m)
+        self.y = 0.0             # tahmini yanal konum (m, + = sag), baslangic seridine gore
+        self.psi = 0.0           # tahmini aci (rad, + = saga donuk)
+        self.s_oturma = None
+        self.oturma_say = 0
+        self.son_dir = 0.0       # son verilen direksiyon (rad, + = sol)
+        self.bekleme = getattr(self, "bekleme", 0.0)
         self.t_son = None
         self.t_hareket = None
-        self.offset.reset()
 
     # ---- kanallar -----------------------------------------------------------
     def on_road_damage(self, t, var):
@@ -106,20 +128,54 @@ class BozukYolGecisi:
         if _ok(hiz):
             self.odom = (t, abs(float(hiz)))
 
+    def on_lane(self, t, yanal, cizgi):
+        if _ok(yanal) and _ok(cizgi):
+            self.serit = (t, float(yanal), int(cizgi))
+            if self.durum == OTURMA:
+                if int(cizgi) >= 2 and abs(float(yanal)) <= self.p["oturma_yanal_m"]:
+                    self.oturma_say += 1
+                else:
+                    self.oturma_say = 0
+
+    def on_detections(self, t, tespitler):
+        """Betul'un tespitleri (state_machine.Detection: cls, score, h)."""
+        for d in tespitler or ():
+            if (getattr(d, "cls", None) == self.p["tabela_sinif"]
+                    and _ok(getattr(d, "score", None)) and d.score >= self.p["tabela_min_skor"]
+                    and _ok(getattr(d, "h", None)) and d.h >= self.p["tabela_min_yukseklik_px"]):
+                self.tabela_son = t
+
+    def komut(self, direksiyon):
+        """decision_core'un bu adimda verdigi direksiyon (konum tahmini icin)."""
+        self.son_dir = float(direksiyon) if _ok(direksiyon) else 0.0
+
     # ---- yardimcilar --------------------------------------------------------
     def _hiz(self, t):
         if self.odom is not None and t - self.odom[0] <= self.p["odom_timeout_s"]:
             return self.odom[1]
         return self.p["yedek_hiz_mps"]
 
-    def _bozuk_var(self, t):
-        return (self.bozuk is not None and self.bozuk[1]
-                and t - self.bozuk[0] <= self.p["bozuk_timeout_s"])
+    def _tetik_var(self, t):
+        bozuk = (self.bozuk is not None and self.bozuk[1]
+                 and t - self.bozuk[0] <= self.p["bozuk_timeout_s"])
+        tabela = (self.p["tabela_tetik"] and self.tabela_son is not None
+                  and t - self.tabela_son <= self.p["bozuk_timeout_s"])
+        if not (bozuk or tabela):
+            return None
+        if self.p["sag_serit_sart"] and not (
+                self.sag_son is not None and t - self.sag_son <= self.p["sag_serit_pencere_s"]):
+            return None
+        return "bozuk yol" if bozuk else "yol calismasi"
 
-    def _sag_var(self, t):
-        if not self.p["sag_serit_sart"]:
-            return True
-        return self.sag_son is not None and t - self.sag_son <= self.p["sag_serit_pencere_s"]
+    def _hedef(self, s):
+        """Planlanan yol: hedef yanal konum (m, + = sag), hedef aci (rad), egrilik (1/m)."""
+        p = self.p
+        a, da, dda = _rampa(s, p["gecis_mesafe_m"])
+        b, db, ddb = _rampa(s - p["donus_mesafe_m"], p["donus_gecis_mesafe_m"])
+        A = p["kayma_m"]
+        egim = A * (da - db)
+        egrilik = A * (dda - ddb) / (1.0 + egim * egim) ** 1.5
+        return A * (a - b), math.atan(egim), egrilik
 
     @property
     def aktif(self):
@@ -128,7 +184,15 @@ class BozukYolGecisi:
     @property
     def kayma_m(self):
         """Su anki hedef kaydirma (m, + = sag). Telemetri ve test icin."""
-        return self.offset.offset(self.yol) if self.aktif else 0.0
+        return self._hedef(self.s)[0] if self.aktif else 0.0
+
+    def ileri_besleme(self):
+        """Planli yolun egriligi icin gereken direksiyon (rad, + = sol). PID'e eklenir:
+        PID sadece hataya bakarsa arac plani geriden izler (simulasyon: yama basinda 0,36 m
+        yerine 0,58 m saga kayiyor)."""
+        if not self.aktif:
+            return 0.0
+        return -math.atan(self.p["dingil_m"] * self._hedef(self.s)[2])
 
     # ---- her adim -----------------------------------------------------------
     def adim(self, t, gidebilir, hareket_ediyor):
@@ -138,60 +202,71 @@ class BozukYolGecisi:
         hareket_ediyor : bu adimda araca sifirdan buyuk hiz veriliyor mu
         Donus: sebep yazisi (gecis yoksa None).
         """
+        p = self.p
         dt = 0.0 if self.t_son is None else max(0.0, min(0.5, t - self.t_son))
         self.t_son = t
-        adim_yol = self._hiz(t) * dt if hareket_ediyor else 0.0
+        ds = self._hiz(t) * dt if hareket_ediyor else 0.0
         if hareket_ediyor:
             self.t_hareket = t
 
-        if not self.p["enabled"]:
+        if not p["enabled"]:
             if self.aktif:
                 self.reset()
             return None
 
         if self.durum == BEKLIYOR:
-            self.bekleme = max(0.0, self.bekleme - adim_yol)
+            self.bekleme = max(0.0, self.bekleme - ds)
+            tetik = self._tetik_var(t)
             # odometri "duruyor" diyorsa baslama (26 Kasim 16:52: arac elle tutulurken
             # kameraya giren el bozuk yol + sag serit gibi goruldu)
             if not (gidebilir and hareket_ediyor and self._hiz(t) > 0.05
-                    and self.bekleme == 0.0 and self._bozuk_var(t) and self._sag_var(t)):
+                    and self.bekleme == 0.0 and tetik):
                 return None
-            self.offset.set_params(duration=self.p["gecis_mesafe_m"])
-            if not self.offset.start("sag", 0.0):
-                return None
-            self.durum, self.t_bas, self.t_hareket, self.yol = SAGA_GECIS, t, t, 0.0
-        else:
-            if self.t_hareket is None or t - self.t_hareket > self.p["durus_iptal_s"]:
-                self.reset()
-                return None
-            self.yol += adim_yol
+            self.bekleme = 0.0
+            self.reset()
+            self.durum, self.tetik, self.t_bas, self.t_hareket, self.t_son = (
+                SAGA_GECIS, tetik, t, t, t)
+            return "%s: yan seride geciliyor; 0.0 m" % tetik
 
-        s = self.yol
-        if self.durum in (SAGA_GECIS, YAN_SERITTE):
-            self.offset.offset(s)                     # rampa bittiyse LaneOffset durumunu gunceller
-            if self.offset.in_side_lane:
-                self.durum = YAN_SERITTE
-            if s >= self.p["donus_mesafe_m"] or t - self.t_bas >= self.p["max_sure_s"]:
-                self.offset.set_params(duration=self.p["donus_gecis_mesafe_m"])
-                self.offset.back(s)
-                self.durum, self.t_donus = DONUS, t
+        if self.t_hareket is None or t - self.t_hareket > p["durus_iptal_s"]:
+            self.reset()
+            return None
 
-        if self.durum == DONUS:
-            self.offset.offset(s)
-            # Serit kodu kendi seridimize geri kilitlenmezse rampa bitse de LaneOffset
-            # bekler; 3 sn sonra yine de bitir.
-            rampa_s = self.p["donus_gecis_mesafe_m"] / max(self._hiz(t), 0.1)
-            if t - self.t_donus > rampa_s + 3.0:
-                self.offset.reset()
-            if not self.offset.active:
+        # konum tahmini: bir onceki adimin direksiyonuyla ds kadar git (bisiklet modeli)
+        if ds > 0.0:
+            self.psi += ds / p["dingil_m"] * math.tan(-self.son_dir)
+            self.y += ds * math.sin(self.psi)
+            self.s += ds
+
+        s = self.s
+        if self.durum == SAGA_GECIS and s >= p["gecis_mesafe_m"]:
+            self.durum = YAN_SERITTE
+        if self.durum in (SAGA_GECIS, YAN_SERITTE) and s >= p["donus_mesafe_m"]:
+            self.durum = DONUS
+        if self.durum == DONUS and s >= p["donus_mesafe_m"] + p["donus_gecis_mesafe_m"]:
+            self.durum, self.s_oturma, self.oturma_say = OTURMA, s, 0
+        if self.durum == OTURMA:
+            if (self.oturma_say >= p["oturma_kare"]
+                    or s - self.s_oturma >= p["oturma_max_m"]
+                    or t - self.t_bas >= p["max_sure_s"]):
                 self.durum = BEKLIYOR
-                self.bekleme = self.p["bekleme_mesafe_m"]
+                self.bekleme = p["bekleme_mesafe_m"]
                 return None
-            return "bozuk yol: kendi seridine donuluyor; %.1f m" % s
-        return "bozuk yol: yan seride geciliyor; %.1f m" % s
+            return "%s: seride oturuluyor; %.1f m" % (self.tetik, s)
+        if t - self.t_bas >= p["max_sure_s"]:
+            self.reset()
+            return None
+        if self.durum == DONUS:
+            return "%s: kendi seridine donuluyor; %.1f m" % (self.tetik, s)
+        return "%s: yan seride geciliyor; %.1f m" % (self.tetik, s)
 
-    def hata(self, yanal, t=None):
-        """PID'e gidecek yanal hata (gecis yoksa aynen doner)."""
+    def hata(self, yanal=None, t=None):
+        """
+        PID'e gidecek hata (m). Gecis yoksa serit olcumu aynen doner.
+        Gecis sirasinda serit olcumu kullanilmaz: planlanan yola gore konum tahmini.
+        Isaret serit olcumuyle ayni: + = gidilmesi gereken yer aracin saginda.
+        """
         if not self.aktif:
             return yanal
-        return self.offset.apply(yanal, self.yol)
+        y_h, psi_h, _ = self._hedef(self.s)
+        return (y_h - self.y) + self.p["aci_kazanci"] * (psi_h - self.psi)

@@ -126,6 +126,7 @@ class DecisionCore:
         if not _ok(lateral_error_m) or not _ok(line_count):
             return
         self.lane = (t, float(lateral_error_m), heading_error_rad, int(line_count))
+        self.bozuk_yol.on_lane(t, lateral_error_m, line_count)
 
     def on_obstacle(self, t: float, front_distance_m: float, valid: bool,
                     side_lane_free: bool) -> None:
@@ -138,6 +139,7 @@ class DecisionCore:
         clean = [d for d in detections
                  if _ok(d.score) and _ok(d.cx) and _ok(d.h)]
         self.detections = (t, clean)
+        self.bozuk_yol.on_detections(t, clean)
 
     def on_intersection(self, t: float, at_intersection: bool) -> None:
         self.intersection = (t, bool(at_intersection))
@@ -231,6 +233,11 @@ class DecisionCore:
 
         ds_start, ds_stop = self._ds_step(t)
 
+        # Bozuk yol gecisi suruyorsa arac planli yolu izliyor: cep girisinde cizgilerin
+        # kaybolmasi "serit kayip" durmasina yol acmasin (gecis kendi sinirlariyla biter).
+        if self.bozuk_yol.aktif and line_count == 0:
+            line_count = 2
+
         decision = self.fsm.update(Inputs(
             t=t,
             manual=self.manual,
@@ -266,20 +273,36 @@ class DecisionCore:
         # Duruyorsa direksiyonu duz tut.
         if not decision.speed:
             self.pid.reset()
+            self.bozuk_yol.komut(0.0)
             return Command(state, 0.0, 0.0, True, reasons)
 
         # Kavsakta donus (FR-18): direksiyonu durum makinesi belirler.
         if decision.steering_override is not None:
             self.pid.reset()
+            self.bozuk_yol.komut(decision.steering_override)
             return Command(state, decision.speed, float(decision.steering_override),
                            True, reasons)
 
+        # Gecise girerken ve cikarken PID'in gecmisi (turev, integral) baska hataya ait
+        aktif = self.bozuk_yol.aktif
+        if aktif != getattr(self, "_bozuk_aktifti", False):
+            self.pid.reset()
+        self._bozuk_aktifti = aktif
+
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
-        if lateral is not None:
-            lateral = self.bozuk_yol.hata(lateral, t)
-        steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
-                                    integrate=self._integrate_ok(t, decision.speed))
+        if self.bozuk_yol.aktif:
+            # Gecis: serit olcumu yerine planli yola gore hata (aci terimi icinde)
+            hata = self.bozuk_yol.hata(lateral, t)
+            steering = self.pid.compute(hata, 2, t,
+                                        integrate=self._integrate_ok(t, decision.speed))
+            if _ok(steering):
+                steering += self.bozuk_yol.ileri_besleme()
+        else:
+            steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
+                                        integrate=self._integrate_ok(t, decision.speed))
         if not _ok(steering):
             self.pid.reset()
+            self.bozuk_yol.komut(0.0)
             return Command(state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
+        self.bozuk_yol.komut(steering)
         return Command(state, decision.speed, float(steering), True, reasons)
