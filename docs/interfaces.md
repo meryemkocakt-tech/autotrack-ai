@@ -123,19 +123,23 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | `bbox.center.x`, `bbox.center.y` | Kutunun merkezi, piksel (görüntü 896×512, ZED) |
 | `bbox.size_x`, `bbox.size_y` | Kutunun genişliği ve yüksekliği, piksel |
 
-**Sınıflar (ilk eğitim):**
+**Sınıflar (stage3 modeli, Roboflow alfabetik sırası):**
 
 | ID | Ad |
 |---|---|
-| 0 | `sign_stop` |
-| 1 | `sign_pedestrian_crossing` |
-| 2 | `sign_speed_limit` |
-| 3 | `light_red` |
-| 4 | `light_yellow` |
-| 5 | `light_green` |
-| 6 | `pedestrian` |
+| 0 | `light_green` |
+| 1 | `light_red` |
+| 2 | `light_yellow` |
+| 3 | `pedestrian` |
+| 4 | `sign_parking` |
+| 5 | `sign_pedestrian_crossing` |
+| 6 | `sign_road_work` |
+| 7 | `sign_speed_limit` |
+| 8 | `sign_stop` |
+| 9 | `sign_turn_left` |
+| 10 | `sign_turn_right` |
 
-**Sonra eklenecek (adlar kesinleşmedi):** `sign_turn_left`, `sign_turn_right`, `sign_parking`, `sign_road_work`
+ID'ler yeni sınıf eklenince kayar; kod sınıfı her zaman **ada** göre kontrol etmeli.
 
 **Kurallar:**
 - Karar düğümü sınıfı **ada** göre kontrol eder, ID'ye göre değil.

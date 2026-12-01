@@ -12,6 +12,20 @@ obstacle_node.py icin fonksiyon: engel_bul(scan)
     onay var (kocak/obstacle-confirm); ikisi birlikte ~0,3 sn gecikme.
   MIN_MESAFE_M bilerek 0,20'de birakildi: 0,40 yapilsaydi 0,40 m'den yakin GERCEK
   bir engel kaybolur, arac tekrar kalkardi.
+
+29 Kasim (26-27 Kasim kayitlari: engel yaklasinca LiDAR'da kayboluyor, mesafe 0,5'ten
+1,5-2 m'ye ziplayip arac tekrar kalkiyordu; carpmalar bundan). Uc duzeltme:
+  1) Govde filtresi: 20 cm'den yakin HER nokta atiliyordu; tampon LiDAR'dan 13 cm onde oldugu
+     icin tampona yaklasan engel de atiliyordu. Kayitlarda aracin kendi govdesi sadece LiDAR'in
+     ARKASINDA (x < 0) gorunuyor. Artik sadece govde kutusunun (GOVDE_*) icindeki noktalar
+     atilir; MIN_MESAFE_M sadece olcum hatasi (birkac cm) icindir. Tamponun hemen onu
+     (GOVDE_ON_X_M..X_MIN_M, arac genisliginde) "tampon bolgesi" olarak engel sayilir.
+     Esma'nin koridor ayarlari (X_MIN_M, koridor bukulmesi) degismedi.
+  2) Bos isinlar: engel cok yaklasinca ondeki isinlarin %20-70'i inf/0 donuyor (acik yolda en
+     fazla %20). Yakinda engel varken onde isinlar bosalirsa "uzak" degil "hala yakin" denir.
+  3) Zipama: yakin (< ZIPLAMA_YAKIN_M) olan mesafe bir anda ZIPLAMA_UZAK_M'den uzaga ziplarsa
+     ZIPLAMA_ONAY tarama ust uste uzak ve isinlar dolu olmadan "uzak"a gecilmez; o sure
+     son yakin mesafe verilir.
 """
 import math
 import time
@@ -21,7 +35,10 @@ import numpy as np
 
 # --- Ayarlar (NFR-06: koda gomulu degil, burada) ---
 ON_ACI_RAD      = math.pi  # Aracin onu LiDAR'in hangi acisinda. Kayda gore 180 derece (LiDAR ters takili / TF yanlis).
-MIN_MESAFE_M    = 0.20     # Bundan yakin noktalar aracin kendi govdesi sayilir ve atilir
+MIN_MESAFE_M    = 0.03     # Bundan kisa okumalar olcum hatasi sayilir (29 Kasim: govde artik GOVDE_* ile)
+GOVDE_ON_X_M    = 0.05     # Aracin kendi govdesi (LiDAR'a gore kutu): x bu degerin gerisi...
+GOVDE_ARKA_X_M  = -0.60    # ...ile bu deger arasi,
+GOVDE_YARI_EN_M = 0.17     # |y| bundan kucuk. Kayitlarda govde noktalari x -0,05..-0,14, |y| < 0,07.
 X_MIN_M         = 0.15     # On koridor LiDAR'dan bu kadar ileride baslar (aracta LiDAR-tampon mesafesine gore ayarlanacak)
 MAX_BAKIS_M     = 3.0      # Onde bu kadar ileriye kadar bakilir
 ARAC_YARI_EN_M  = 0.20     # Aracin yari genisligi + pay (on koridor genisligi = 2 * bu)
@@ -32,16 +49,31 @@ YAN_ON_M        = 1.50     # ...bu kadar onune kadar
 MIN_NOKTA       = 3        # Bir seyi engel saymak icin gereken en az nokta sayisi
 YOK_MESAFE_M    = 10.0     # Onde engel yoksa dondurulecek deger
 ORTANCA_TARAMA  = 3        # Mesafe son bu kadar taramanin ortancasi (1 = filtre kapali)
+# 29 Kasim: yakindaki engel bir anda "uzak" olmasin (26 Kasim'da 146 kez, carpmalar bundan)
+ZIPLAMA_YAKIN_M = 0.70     # son verilen mesafe bundan yakinken...
+ZIPLAMA_UZAK_M  = 1.00     # ...yeni olcum bundan uzaksa hemen inanilmaz:
+ZIPLAMA_ONAY    = 5        # bu kadar tarama (~0,5 sn) ust uste uzak VE isinlar dolu olmali
+BOS_ACI_DER     = 30.0     # bos isin orani onde +-bu kadar derecede olculur
+BOS_ORAN_ESIK   = 0.25     # bundan fazlasi bossa "engel cok yakin, isinlar donmuyor" sayilir
+                           # (kayit: acik yolda en fazla %20, 20 cm'deki engelde ortanca %29, en cok %63)
 
 _gecmis = deque(maxlen=ORTANCA_TARAMA)   # son taramalarin ham mesafeleri
+_TUT = {'son': None, 'uzak': 0}          # 3) son verilen mesafe, ust uste "uzak" tarama sayisi
+
+
+def sifirla():
+    """Gecmisi temizler (test ve yeniden baslatma icin)."""
+    _gecmis.clear()
+    _TUT['son'], _TUT['uzak'] = None, 0
 
 
 def _noktalar(ranges, angle_min, angle_increment):
     r = np.asarray(ranges, dtype=np.float32)
     a = angle_min + np.arange(len(r)) * angle_increment - ON_ACI_RAD   # arac eksenine cevir
-    gecerli = np.isfinite(r) & (r > MIN_MESAFE_M)
     x = r * np.cos(a)   # (+) ileri
     y = r * np.sin(a)   # (+) sol
+    govde = (x < GOVDE_ON_X_M) & (x > GOVDE_ARKA_X_M) & (np.abs(y) < GOVDE_YARI_EN_M)
+    gecerli = np.isfinite(r) & (r > MIN_MESAFE_M) & ~govde
     return x, y, gecerli
 
 
@@ -93,7 +125,9 @@ def _yol_ortasi(x):
 
 AYAR_ADLARI = ("ON_ACI_RAD", "MIN_MESAFE_M", "X_MIN_M", "MAX_BAKIS_M", "ARAC_YARI_EN_M",
                "SERIT_EN_M", "YAN_TARAF", "YAN_ARKA_M", "YAN_ON_M", "MIN_NOKTA",
-               "ORTANCA_TARAMA", "TEKER_ARASI_M", "DIREKSIYON_TAU_S", "DUZ_KORIDOR_M")
+               "ORTANCA_TARAMA", "TEKER_ARASI_M", "DIREKSIYON_TAU_S", "DUZ_KORIDOR_M",
+               "GOVDE_ON_X_M", "GOVDE_ARKA_X_M", "GOVDE_YARI_EN_M",
+               "ZIPLAMA_YAKIN_M", "ZIPLAMA_UZAK_M", "ZIPLAMA_ONAY", "BOS_ACI_DER", "BOS_ORAN_ESIK")
 
 
 def ayarla(**kv):
@@ -111,6 +145,31 @@ def ayarla(**kv):
             g[ad] = v
         else:
             g[ad] = type(g[ad])(v)
+
+
+def _bos_oran(r, aci):
+    """Onde +-BOS_ACI_DER derecedeki isinlarin bos (inf/0/nan) donen orani."""
+    on = np.abs(aci) < math.radians(BOS_ACI_DER)
+    n = np.count_nonzero(on)
+    if n == 0:
+        return 0.0
+    bos = on & ~(np.isfinite(r) & (r > 0))
+    return np.count_nonzero(bos) / float(n)
+
+
+def _yakin_tut(mesafe, bos_oran):
+    """2) ve 3): yakindaki engel bir anda "uzak" gorunurse hemen inanma."""
+    son = _TUT['son']
+    if son is not None and son < ZIPLAMA_YAKIN_M and mesafe > ZIPLAMA_UZAK_M:
+        if bos_oran >= BOS_ORAN_ESIK:
+            _TUT['uzak'] = 0                 # isinlar donmuyor: engel hala cok yakin
+            return son
+        _TUT['uzak'] += 1
+        if _TUT['uzak'] < max(1, ZIPLAMA_ONAY):
+            return son                       # tek-iki taramalik zipama: son yakin mesafe
+    _TUT['uzak'] = 0
+    _TUT['son'] = mesafe
+    return mesafe
 
 
 def engel_bul(scan, angle_min=None, angle_increment=None):
@@ -146,12 +205,14 @@ def engel_bul(scan, angle_min=None, angle_increment=None):
     yc = _yol_ortasi(x)
     koridor = gecerli & (x > X_MIN_M) & (x < MAX_BAKIS_M) & (np.abs(y - yc) < ARAC_YARI_EN_M)
     koridor |= gecerli & (x > X_MIN_M) & (x < DUZ_KORIDOR_M) & (np.abs(y) < ARAC_YARI_EN_M)
+    # 1) Tampon bolgesi: govdenin onu ile koridor baslangici arasi (tampona degen engel)
+    koridor |= gecerli & (x >= GOVDE_ON_X_M) & (x <= X_MIN_M) & (np.abs(y) < ARAC_YARI_EN_M)
     xs = np.sort(x[koridor])
     if len(xs) >= MIN_NOKTA:
         ham = float(xs[MIN_NOKTA - 1])   # tek bir gurultu noktasina kanmamak icin 3. en yakin nokta
     else:
         ham = YOK_MESAFE_M
-    mesafe = _ortanca(ham)
+    mesafe = _yakin_tut(_ortanca(ham), _bos_oran(r, aci))
 
     # Yan serit: pistte SAGDA (y < 0). Koridor gibi aracin gidecegi yaya gore kaydirilir.
     # Kenar: kendi serit cizgimiz aracin ~SERIT_EN/2 yaninda; yan serit ondan sonra baslar.
