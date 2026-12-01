@@ -243,7 +243,7 @@ class DecisionCore:
             return o.apply(lateral, t)
         return lateral
 
-    def _pid_error(self, lateral, heading):
+    def _pid_error(self, lateral, heading, viraj=True):
         """PID'e giden hata: yanal sapma + HEADING_GAIN x aci hatasi (Esma).
         Aci bozuk/eksikse ya da kazanc 0 ise sadece yanal sapma kullanilir."""
         if lateral is None:
@@ -261,7 +261,7 @@ class DecisionCore:
         ort = ort + min(1.0, max(0.0, a)) * (abs(float(heading)) - ort)
         self._viraj_aci = ort
         kv = self.p.get("VIRAJ_GAIN", 0.0)
-        if _ok(kv) and kv > k:
+        if viraj and _ok(kv) and kv > k:
             h0 = float(self.p.get("VIRAJ_ACI_BAS", 0.25))
             h1 = float(self.p.get("VIRAJ_ACI_TAM", 0.40))
             oran = (ort - h0) / max(1e-6, h1 - h0)
@@ -357,7 +357,13 @@ class DecisionCore:
                            True, reasons)
 
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
-        steering = self.pid.compute(self._pid_error(lateral, heading), line_count, t,
+        # Serit degisiminde (sollama, park) ve bittikten sonraki 1,5 sn viraj eki kapali:
+        # manevrada aci bilerek buyuk, ek devreye girerse arac donuste karsi seride tasiyor.
+        if self.offset is not None and self.offset.active:
+            self._viraj_kapali_t = t + 1.5
+            self._viraj_aci = 0.0
+        viraj = t >= getattr(self, "_viraj_kapali_t", -1.0)
+        steering = self.pid.compute(self._pid_error(lateral, heading, viraj), line_count, t,
                                     integrate=self._integrate_ok(t, decision.speed))
         if not _ok(steering):
             self.pid.reset()
