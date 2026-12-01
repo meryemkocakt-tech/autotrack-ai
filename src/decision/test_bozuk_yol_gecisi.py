@@ -110,6 +110,26 @@ class TestBozukYolGecisi(unittest.TestCase):
         self.assertEqual(g.durum, BEKLIYOR)
         self.assertGreater(g.s - s0, 0.95)
 
+    def test_07b_cepteyken_serit_ortada_gorunse_de_bitmez(self):
+        """30 Kasim: gecis arac hala cepteyken bitiyordu. Cepte serit kodu cebin iki
+        cizgisini 'ortada' gorebilir; konum tahmini cepten cikildigini soylemeden bitmemeli."""
+        g = yeni(oturma_max_m=1.0)
+        surus(g, 0, 0.1, bozuk=lambda t: True)
+        t = 0.1
+        while g.durum != OTURMA and t < 10:
+            surus(g, t, t + DT)
+            t = round(t + DT, 6)
+        g.y, g.psi = 0.60, 0.0                      # arac hala cepte, duz
+        for _ in range(5):
+            g.on_lane(t, 0.02, 2)                   # cebin cizgileri ortada
+        surus(g, t, t + 1.5, dir_fn=lambda g: 0.0)  # oturma_max'i da gec
+        self.assertEqual(g.durum, OTURMA)
+        g.y = 0.05                                  # cepten cikti
+        for _ in range(3):
+            g.on_lane(t, 0.02, 2)
+        surus(g, t + 1.5, t + 1.5 + DT, dir_fn=lambda g: 0.0)
+        self.assertEqual(g.durum, BEKLIYOR)
+
     def test_08_bittikten_sonra_ayni_yamalar_tekrar_tetiklemez(self):
         g = yeni(bekleme_mesafe_m=3.0)
         r = surus(g, 0, 10, bozuk=lambda t: t < 0.3)
@@ -240,7 +260,7 @@ class TestKararMotoruIle(unittest.TestCase):
 class TestKapaliDongu(unittest.TestCase):
     """Esma'nin PID'i + bisiklet modeli: arac yamanin yanindan gecip seride donuyor mu."""
 
-    def _sim(self, hiz=0.86, servo=1.0, gecikme=0.1):
+    def _sim(self, hiz=0.86, servo=1.0, gecikme=0.1, bitis=None):
         from autotrack_config import load_config
         from pid_controller import PIDController
         cfg = load_config()
@@ -252,8 +272,12 @@ class TestKapaliDongu(unittest.TestCase):
             g.on_odom(t, hiz)
             g.on_right_lane(t, True)
             g.on_road_damage(t, x < 0.3)
-            g.on_lane(t, -y, 2)
+            # serit kodu aracin bulundugu seridi olcer: cebe yakinsa cebin ortasina gore
+            g.on_lane(t, (0.64 - y) if y > 0.32 else -y, 2)
+            onceki = g.durum
             g.adim(t, True, True)
+            if bitis is not None and onceki != BEKLIYOR and g.durum == BEKLIYOR:
+                bitis.append((x, y))
             e = g.hata(-y, t)                      # gecis disinda: serit olcumu
             st = max(-0.34, min(0.34, pid.compute(e, 2, t) + g.ileri_besleme()))
             g.komut(st)
@@ -279,6 +303,15 @@ class TestKapaliDongu(unittest.TestCase):
     def test_20_servo_yuzde20_az_ya_da_cok(self):
         self._kontrol(self._sim(servo=0.8), yama_min=0.35)
         self._kontrol(self._sim(servo=1.2))
+
+    def test_19b_gecis_arac_cepten_tamamen_cikinca_biter(self):
+        for kw in ({}, {"servo": 0.8}, {"servo": 1.2}, {"hiz": 0.4}):
+            bitis = []
+            self._sim(bitis=bitis, **kw)
+            self.assertEqual(len(bitis), 1, kw)
+            x, y = bitis[0]
+            self.assertLess(abs(y), 0.15, "gecis arac cepteyken bitti: %r y=%.2f" % (kw, y))
+            self.assertGreater(x, 3.5, kw)          # donus rampasi (2,2 + 1,6 m yol) bitmeden degil
 
     def test_21_yavas(self):
         self._kontrol(self._sim(hiz=0.4), donus_tol=0.2)

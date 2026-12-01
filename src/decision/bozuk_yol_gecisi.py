@@ -20,8 +20,10 @@ Bu surumde gecis boyunca serit olcumune guvenilmez. Arac onceden cizilmis bir yo
   y(s): 0 -> 0,64 m (gecis_mesafe_m), duz, donus_mesafe_m'de 0,64 -> 0 (donus_gecis_mesafe_m)
 Aracin bu yola gore nerede oldugu, verilen direksiyon ve gidilen yoldan hesaplanir
 (bisiklet modeli, dingil 0,35 m). Cizgi kaybolsa da arac plani izlemeye devam eder.
-Donus bitince "oturma": serit kodu iki cizgiyi aracin ortasina yakin gorene kadar
-(ya da oturma_max_m gidilene kadar) arac duz gitmeye devam eder, sonra serit takibine doner.
+Donus bitince "oturma": arac kendi seridinin ortasini hedeflemeye devam eder. Gecis ancak
+konum tahmini cepten cikildigini soyledikten (|y| <= oturma_tahmin_m) VE serit kodu iki
+cizgiyi ortada gordukten (ya da oturma_max_m gidildikten) sonra biter: 30 Kasim'da gecis
+arac hala cepteyken bitiyordu. max_sure_s her durumda son sinirdir.
 
 Direksiyon: PID (plana gore hata) + ileri besleme (planin egriligi icin gereken aci).
 Fizik siniri: direksiyon en fazla ~0,34 rad, yama ~1,2 m onde gorulur. Simulasyonda
@@ -44,6 +46,9 @@ DEFAULTS = {
     "oturma_max_m": 1.2,         # donusten sonra serit kodu oturmazsa en fazla bu kadar duz git
     "oturma_yanal_m": 0.15,      # serit kodu |yanal| bundan kucuk ve 2 cizgi gorurse oturdu
     "oturma_kare": 3,            # ...bu kadar olcum ust uste
+    "oturma_tahmin_m": 0.25,     # ...ve konum tahmini kendi seridimizin ortasina bu kadar yakinsa.
+                                 # Cepteyken serit kodu cebin iki cizgisini "ortada" gorebilir;
+                                 # tahmin de cepten cikildigini soylemeden bitmez.
     "aci_kazanci": 0.6,          # PID hatasi = (hedef y - y) + aci_kazanci x (hedef aci - aci)
     "dingil_m": 0.35,
     "sag_serit_sart": True,      # saga gecis icin kamera sagda serit gormus olmali
@@ -246,8 +251,9 @@ class BozukYolGecisi:
         if self.durum == DONUS and s >= p["donus_mesafe_m"] + p["donus_gecis_mesafe_m"]:
             self.durum, self.s_oturma, self.oturma_say = OTURMA, s, 0
         if self.durum == OTURMA:
-            if (self.oturma_say >= p["oturma_kare"]
-                    or s - self.s_oturma >= p["oturma_max_m"]
+            cikti = abs(self.y) <= p["oturma_tahmin_m"]
+            if ((cikti and (self.oturma_say >= p["oturma_kare"]
+                            or s - self.s_oturma >= p["oturma_max_m"]))
                     or t - self.t_bas >= p["max_sure_s"]):
                 self.durum = BEKLIYOR
                 self.bekleme = p["bekleme_mesafe_m"]
