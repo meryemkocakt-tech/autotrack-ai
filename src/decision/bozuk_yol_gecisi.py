@@ -50,6 +50,10 @@ DEFAULTS = {
                                  # Cepteyken serit kodu cebin iki cizgisini "ortada" gorebilir;
                                  # tahmin de cepten cikildigini soylemeden bitmez.
     "aci_kazanci": 0.6,          # PID hatasi = (hedef y - y) + aci_kazanci x (hedef aci - aci)
+    # 2 Aralik pist: donuste arac planladigindan fazla sola donuyordu (donus bitince 0,4-0,6 rad
+    # sola bakiyordu). Donus ve oturmada serit kodu 2 cizgi goruyorsa aci tahmini olculen aciya
+    # bu oranda cekilir (seritler paralel: aci hangi seritte olursak olalim ayni). 0 = kapali.
+    "aci_olcum_agirligi": 0.0,
     "dingil_m": 0.35,
     "sag_serit_sart": True,      # saga gecis icin kamera sagda serit gormus olmali
     "sag_serit_pencere_s": 2.0,
@@ -133,9 +137,10 @@ class BozukYolGecisi:
         if _ok(hiz):
             self.odom = (t, abs(float(hiz)))
 
-    def on_lane(self, t, yanal, cizgi):
+    def on_lane(self, t, yanal, cizgi, aci=None):
         if _ok(yanal) and _ok(cizgi):
             self.serit = (t, float(yanal), int(cizgi))
+            self.serit_aci = (t, float(aci), int(cizgi)) if _ok(aci) else None
             if self.durum == OTURMA:
                 if int(cizgi) >= 2 and abs(float(yanal)) <= self.p["oturma_yanal_m"]:
                     self.oturma_say += 1
@@ -242,6 +247,13 @@ class BozukYolGecisi:
             self.psi += ds / p["dingil_m"] * math.tan(-self.son_dir)
             self.y += ds * math.sin(self.psi)
             self.s += ds
+
+        # donuste/oturmada aci tahminini olculen aciya cek (+ aci = arac sola bakiyor, psi + = sag)
+        w = min(1.0, max(0.0, float(p["aci_olcum_agirligi"])))
+        sa = getattr(self, "serit_aci", None)
+        if (w > 0.0 and self.durum in (DONUS, OTURMA) and sa is not None
+                and sa[2] >= 2 and t - sa[0] <= 0.3):
+            self.psi += w * (-sa[1] - self.psi)
 
         s = self.s
         if self.durum == SAGA_GECIS and s >= p["gecis_mesafe_m"]:

@@ -292,7 +292,9 @@ class TestKapaliDongu(unittest.TestCase):
 
     def _kontrol(self, iz, yama_min=0.40, donus_tol=0.12):
         y_at = lambda X: min(iz, key=lambda p: abs(p[0] - X))[1]
-        yama = [y for x, y, _ in iz if 1.2 <= x <= 1.64 + 0.56]
+        # 2 Aralik: gecis 2,2 m'ye yayildi (sag direksiyon 0,26 rad'da kirpiliyor); levha 22 px'te
+        # ~2 m onde goruluyor. Engel 2,0 m'de: arac 2,0-2,56 m arasinda (arac boyu) sagda olmali.
+        yama = [y for x, y, _ in iz if 2.0 <= x <= 2.0 + 0.56]
         self.assertGreater(min(yama), yama_min, "yamanin yaninda yeterince sagda degil")
         self.assertLess(max(y for _, y, _ in iz), 0.64 + 0.15, "cebin dis cizgisine tasiyor")
         self.assertLess(abs(y_at(5.8)), donus_tol, "kendi seridine donmedi")
@@ -319,3 +321,20 @@ class TestKapaliDongu(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestAciOlcumu(unittest.TestCase):
+    """2 Aralik: donuste arac sola fazla donmusse (olculen aci +) hata saga duzeltmeli."""
+
+    def test_donuste_sola_bakan_arac_saga_duzeltilir(self):
+        from bozuk_yol_gecisi import DONUS
+        for w, beklenen_buyuk in ((0.0, False), (0.5, True)):
+            g = BozukYolGecisi({"enabled": True, "aci_olcum_agirligi": w} if w else {"enabled": True})
+            g.durum, g.t_bas, g.t_hareket, g.t_son = DONUS, 0.0, 0.0, 0.0
+            g.s = g.p["donus_mesafe_m"] + 0.95 * g.p["donus_gecis_mesafe_m"]  # donus bitiyor, plan ~duz
+            y_h, psi_h, _ = g._hedef(g.s)
+            g.y, g.psi = y_h, psi_h                       # tahmin plana uyuyor sanıyor
+            g.on_odom(0.1, 0.86)
+            g.on_lane(0.1, 0.0, 2, 0.6)                   # ama kamera 0,6 rad sola bakiyor diyor
+            g.adim(0.1, True, True)
+            self.assertEqual(g.hata(0.0, 0.1) > 0.1, beklenen_buyuk, w)

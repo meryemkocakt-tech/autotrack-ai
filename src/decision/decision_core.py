@@ -159,7 +159,7 @@ class DecisionCore:
         if not _ok(lateral_error_m) or not _ok(line_count):
             return
         self.lane = (t, float(lateral_error_m), heading_error_rad, int(line_count))
-        self.bozuk_yol.on_lane(t, lateral_error_m, line_count)
+        self.bozuk_yol.on_lane(t, lateral_error_m, line_count, heading_error_rad)
 
     def on_obstacle(self, t: float, front_distance_m: float, valid: bool,
                     side_lane_free: bool) -> None:
