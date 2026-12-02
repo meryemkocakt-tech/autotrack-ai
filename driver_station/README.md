@@ -25,7 +25,7 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
   - Her kanal geliyor mu
   - `REQUIRE_OBSTACLE`, Start tuşu, hızlar, PID ayarları
 - **Kayıt düğmesi:** `scripts/record.sh` ile rosbag kaydını başlatır ve durdurur. Kamera sıkıştırıcı (`scripts/kamera_sikistir.py`) açık değilse kendisi açar, kayıt bitince kapatır; ayrı terminal gerekmez.
-- **Kayıtları indir:** Kayıt **Durdur**'dan sonra son bag klasörü, son 12 saatin telemetri CSV'leri ve launch log'ları kendiliğinden bilgisayara iner: **Belgeler/AutoTrack Kayitlari/<gün>/**. **İndir** düğmesiyle elle de başlatılır, **Klasör** düğmesi klasörü açar.
+- **Kayıtları indir:** Kayıt **Durdur**'dan sonra son 12 saatin telemetri CSV'leri ve launch log'ları kendiliğinden bilgisayara iner. Bag klasörleri (kamera videosu) inmez, çünkü büyük dosyalar hotspot'u dolduruyordu; gerekirse terminalden: `scp -r nvidia@<jetson-ip>:~/bags/<klasör> .` Dosyalar şuraya iner: **Belgeler/AutoTrack Kayitlari/<gün>/**. **İndir** düğmesiyle elle de başlatılır, **Klasör** düğmesi klasörü açar.
   - Araç Enable iken indirme durur, Disable olunca kaldığı yerden devam eder. Wi-Fi gecikmesi görülünce 10 sn bekler. Hız 2 MB/sn ile sınırlı, sürüş bağlantısı yorulmasın.
   - Zaten inmiş dosyalar tekrar inmez. Yarım kalan dosya sonraki indirmede kaldığı yerden devam eder.
   - Jetson şifresi gerekir (Araca Bağlan'da ya da Ayarlar'da bir kez girilir).

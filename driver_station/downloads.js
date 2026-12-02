@@ -5,6 +5,10 @@
 // sonunda terminalden scp ile tek tek çekiliyordu. Artık Kayıt > Durdur'dan sonra kendiliğinden,
 // ya da "İndir" düğmesiyle iniyor.
 //
+// 2 Aralık: Sadece telemetri CSV'leri ve launch log'ları iner, ros2 bag (kamera videosu) inmez.
+// Bag'ler yüzlerce MB olabiliyor ve indirme hotspot'u dolduruyordu (pistte ping 150 ms'ye çıktı).
+// Bag gerekirse terminalden: scp -r nvidia@<jetson-ip>:~/bags/<klasör> .
+//
 // Sürüşü bozmasın diye:
 //   - Araç Enable iken indirme durur, Disable olunca kaldığı yerden devam eder.
 //   - Wi-Fi gecikmesi görülürse (heartbeat yavaşladı) 10 sn bekler.
@@ -43,18 +47,11 @@ const sftpOf = (conn) => new Promise((res, rej) => conn.sftp((e, s) => (e ? rej(
 const p = (fn) => new Promise((res, rej) => fn((e, v) => (e ? rej(e) : res(v))));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Jetson'da indirilecek dosyalar: en son bag klasörü + son 12 saatin CSV ve launch log'ları.
-// Dönüş: [{ remote: "/home/nvidia/bags/x/y.db3", rel: "bags/x/y.db3", size }]
+// Jetson'da indirilecek dosyalar: son 12 saatin CSV ve launch log'ları (bag'ler inmez, yukarıya bak).
+// Dönüş: [{ remote: "/home/nvidia/autotrack_logs/run_x.csv", rel: "autotrack_logs/run_x.csv", size }]
 async function listFiles(conn) {
-  // Kayıt yeni durduysa ros2 bag dosyayı kapatsın (metadata.yaml en son yazılır)
-  for (let i = 0; i < 10; i++) {
-    if (!/calisiyor/.test(await exec(conn, "pgrep -f 'ros2 bag record' >/dev/null && echo calisiyor; true"))) break;
-    await sleep(1000);
-  }
   const out = await exec(conn, [
     "cd ~ || exit 0",
-    "b=$(ls -1dt bags/*/ 2>/dev/null | head -1)",
-    "[ -n \"$b\" ] && find \"$b\" -type f -printf '%p\\t%s\\n'",
     `find autotrack_logs -maxdepth 1 -type f \\( -name 'run_*.csv' -o -name 'launch_*.log' -o -name 'bringup_latest.log' \\) -mmin -${RECENT_MIN} -printf '%p\\t%s\\n' 2>/dev/null`,
     "echo HOME=$HOME",
   ].join("\n"));
