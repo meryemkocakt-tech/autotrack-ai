@@ -262,6 +262,7 @@ def main():
     cfg = load_config()
     port = args.port or int(cfg["driver_station"].get("port", 5805))
     hub = Hub(cfg)
+    hub.control.kopunca_devam = bool(cfg["driver_station"].get("kopunca_devam", False))
     serve(hub, port)
     hub.event("info", "Kopru basladi%s" % (" (DEMO)" if args.demo else ""))
     if args.demo:

@@ -245,6 +245,7 @@ detector:
 driver_station:
   port: 5805                # FRC'deki gibi; laptop uygulamasinda da ayni port
   heartbeat_timeout: 1.0    # uygulamadan bu kadar sn ses gelmezse "baglanti koptu" -> Disable (25 Kasim: 0,5 hotspot'ta surus sirasinda kopuyordu)
+  kopunca_devam: true       # NFR-05 (3 Aralik: acik). true ise baglanti kopunca arac Disable olmaz, RB basili oldugu surece otonom devam eder
   camera_fps: 10            # laptopa gonderilen kamera hizi (en fazla). 25 Kasim: 15 -> 10, hotspot'u dolduruyordu
   camera_quality: 55        # JPEG kalitesi (0-100); dusuk = daha az gecikme
   camera_width: 640         # gonderilen goruntu genisligi. 25 Kasim: 896 -> 640 (yuk ~3 kat azaldi)

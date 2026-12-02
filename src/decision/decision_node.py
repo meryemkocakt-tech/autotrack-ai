@@ -84,7 +84,8 @@ class DecisionNode(Node):
         self.core = DecisionCore(
             pid=PIDController(**cfg["pid"]),
             fsm=DecisionFSM(cfg["decision"]),
-            params=cfg["decision_core"],
+            params=dict(cfg["decision_core"],
+                        DS_KOPUNCA_DEVAM=bool(cfg["driver_station"].get("kopunca_devam", False))),
             lane_offset=cfg.get("lane_offset") or {},
             bozuk_yol=BozukYolGecisi(cfg["bozuk_yol_gecisi"], cfg["lane_offset"]),
         )

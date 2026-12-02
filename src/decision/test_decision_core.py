@@ -248,6 +248,19 @@ class TestDriverStation(unittest.TestCase):
         self.assertEqual(c.state, STOP)
         self.assertIn("Driver Station baglantisi koptu", c.reasons)
 
+    def test_ds_03b_kopunca_devam_acikken_surmeye_devam(self):
+        core = DecisionCore(FakePID(), params={"DS_KOPUNCA_DEVAM": True})
+        all_sensors(core, 0.0)
+        core.step(0.0)
+        self.run_ds(core, 0.05, 1)
+        self.run_ds(core, 0.10, 2)
+        all_sensors(core, 0.80)                    # baglanti koptu (NFR-05)
+        c = core.step(0.80)
+        self.assertEqual(c.state, DRIVE)
+        self.assertNotIn("Driver Station baglantisi koptu", c.reasons)
+        self.assertEqual(self.run_ds(core, 0.85, 2).state, DRIVE)   # geri geldi
+        self.assertEqual(self.run_ds(core, 0.90, 1).state, STOP)    # Disable yine durdurur
+
     def test_ds_04_uygulama_kapaninca_durur(self):
         core = self.ready_core()
         self.run_ds(core, 0.05, 1)

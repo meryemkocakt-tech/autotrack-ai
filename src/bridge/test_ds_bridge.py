@@ -68,6 +68,18 @@ class TestControl(unittest.TestCase):
         self.c.heartbeat()                        # geri geldi ama tekrar Enable gerekir
         self.assertEqual(self.c.value(), DS_DISABLED)
 
+    def test_05b_kopunca_devam_acikken_enable_kalir(self):
+        self.c.kopunca_devam = True               # NFR-05
+        self.c.heartbeat()
+        self.c.command("enable")
+        self.clock.t += 0.6
+        self.c.watchdog()
+        self.assertEqual(self.c.value(), DS_NONE)  # karar dugumu "bagli degil" gorur
+        self.c.heartbeat()                        # geri gelince Enable'a tekrar basmak gerekmez
+        self.assertEqual(self.c.value(), DS_ENABLED)
+        self.c.command("disable")                 # Disable her zaman calisir
+        self.assertEqual(self.c.value(), DS_DISABLED)
+
     def test_06_robot_kodu_yoksa_enable_reddedilir(self):
         self.c.heartbeat()
         ok, msg = self.c.command("enable", robot_alive=False)
