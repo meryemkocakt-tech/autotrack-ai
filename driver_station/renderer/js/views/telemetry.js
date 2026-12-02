@@ -38,7 +38,12 @@ export function renderTelemetry(st) {
   $("speedOut").textContent = fmt(rb.speed_out, 2, " m/s");
   $("speedOdom").textContent = fmt(rb.odom_speed, 2, " m/s");
   const j = r?.joy || {};
-  $("joyState").innerHTML = `<b class="${j.lb ? "on" : ""}">LB</b><b class="${j.start ? "on" : ""}">START</b>`;
+  // RB otonom izni: basili tutulmazsa OpenZeka'nin oncelik secicisi /drive'i araca gecirmez (hardware.md)
+  const rbWarn = on && j.rb === false && r?.control?.enabled && r?.control?.mode === "auto";
+  $("joyState").innerHTML = `<b class="${j.lb ? "on" : ""}">LB</b>` +
+    `<b class="${j.rb ? "on" : rbWarn ? "warn" : ""}" title="Otonom sürüşte basılı tutulmalı">RB</b>` +
+    `<b class="${j.start ? "on" : ""}">START</b>`;
+  $("rbHint").hidden = !rbWarn;
 
   // Direksiyon: artı = SOLA (Esma'nin sozlesmesi). Gostergede sol solda.
   const s = rb.speed_cmd ? rb.steering_cmd : (rb.steering_cmd ?? null);

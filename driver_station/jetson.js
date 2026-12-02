@@ -26,13 +26,21 @@ const DEFAULTS = {
 };
 
 // ---------------------------------------------------------------- ağda arama
-function probe(host, port, ms = 400) {
+// stats: { tried, instantUnreach } - macOS "Yerel Ağ" izni yoksa bağlantı denemesi
+// bir milisaniye bile beklemeden EHOSTUNREACH ile reddedilir. Gerçekte olmayan bir adres
+// ise birkaç yüz ms sonra zaman aşımına düşer. Fark buradan anlaşılır.
+function probe(host, port, ms = 400, stats = null) {
   return new Promise((resolve) => {
+    const t0 = Date.now();
     const s = net.connect({ host, port });
     const done = (ok) => { clearTimeout(t); s.destroy(); resolve(ok); };
     const t = setTimeout(() => done(false), ms);
+    if (stats) stats.tried += 1;
     s.once("connect", () => done(true));
-    s.once("error", () => done(false));
+    s.once("error", (e) => {
+      if (stats && (e.code === "EHOSTUNREACH" || e.code === "EPERM") && Date.now() - t0 < 50) stats.instantUnreach += 1;
+      done(false);
+    });
   });
 }
 
@@ -59,13 +67,13 @@ function localCandidates() {
   return [...new Set(out)];
 }
 
-async function scan(hosts, ports, onFound, batch = 64) {
+async function scan(hosts, ports, onFound, batch = 64, stats = null) {
   const found = [];
   for (let i = 0; i < hosts.length; i += batch) {
     const part = hosts.slice(i, i + batch);
     const res = await Promise.all(part.map(async (h) => {
       const open = [];
-      for (const p of ports) if (await probe(h, p)) open.push(p);
+      for (const p of ports) if (await probe(h, p, 400, stats)) open.push(p);
       return { host: h, open };
     }));
     for (const r of res) if (r.open.length) { found.push(r); onFound && onFound(r); }
@@ -75,10 +83,11 @@ async function scan(hosts, ports, onFound, batch = 64) {
   return found;
 }
 
-// Jetson'ı bul. Dönüş: { bridge: "ip" | null, ssh: ["ip", ...] }
-async function findJetson({ savedHost, hostname = DEFAULTS.hostname, log = () => {} } = {}) {
+// Jetson'ı bul. Dönüş: { bridge: "ip" | null, ssh: ["ip", ...], reason?: "nonet" | "mac-permission" }
+async function findJetson({ savedHost, hostname = DEFAULTS.hostname, log = () => {}, quiet = false } = {}) {
   const tried = new Set();
   const direct = [];
+  const stats = { tried: 0, instantUnreach: 0 };
   if (savedHost) direct.push(savedHost);
   try {
     const r = await dns.lookup(hostname, { family: 4 });
@@ -90,17 +99,25 @@ async function findJetson({ savedHost, hostname = DEFAULTS.hostname, log = () =>
   for (const h of direct) {
     if (tried.has(h)) continue;
     tried.add(h);
-    if (await probe(h, BRIDGE_PORT, 600)) return { bridge: h, ssh: [h] };
-    if (await probe(h, 22, 600)) ssh.push(h);
+    if (await probe(h, BRIDGE_PORT, 600, stats)) return { bridge: h, ssh: [h] };
+    if (await probe(h, 22, 600, stats)) ssh.push(h);
   }
   if (ssh.length) return { bridge: null, ssh };
 
   const hosts = localCandidates().filter((h) => !tried.has(h));
+  if (!hosts.length && !direct.length) return { bridge: null, ssh: [], reason: "nonet" };
+  // Arka planda (otomatik yeniden arama) sadece köprü portu denenir, ağ yorulmasın
+  const ports = quiet ? [BRIDGE_PORT] : [BRIDGE_PORT, 22];
   log(`${hosts.length} adres taranıyor…`);
-  const found = await scan(hosts, [BRIDGE_PORT, 22]);
+  const found = await scan(hosts, ports, null, 64, stats);
   const b = found.find((r) => r.open.includes(BRIDGE_PORT));
   if (b) return { bridge: b.host, ssh: [b.host] };
-  return { bridge: null, ssh: found.filter((r) => r.open.includes(22)).map((r) => r.host) };
+  const out = { bridge: null, ssh: found.filter((r) => r.open.includes(22)).map((r) => r.host) };
+  if (!out.ssh.length) {
+    if (!hosts.length) out.reason = "nonet";
+    else if (process.platform === "darwin" && stats.tried > 20 && stats.instantUnreach / stats.tried > 0.8) out.reason = "mac-permission";
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- SSH
@@ -157,9 +174,10 @@ async function sensorHealth(conn, o) {
     "export PYTHONUNBUFFERED=1",
     "timeout 8 ros2 topic hz /scan 2>/dev/null | grep -q 'average rate' && echo SCAN_OK",
     "timeout 8 ros2 topic hz /sensors/core 2>/dev/null | grep -q 'average rate' && echo CORE_OK",
+    "timeout 6 ros2 topic hz /odom 2>/dev/null | grep -q 'average rate' && echo ODOM_OK",
     "true",
   ].join("\n"), 40000);
-  const scan = /SCAN_OK/.test(r.out), core = /CORE_OK/.test(r.out);
+  const scan = /SCAN_OK/.test(r.out), core = /CORE_OK/.test(r.out), odom = /ODOM_OK/.test(r.out);
   const missing = [!scan && "LiDAR", !core && "motor sürücüsü (VESC)"].filter(Boolean).join(" ve ");
   // LiDAR yoksa durulur (engel görülemez). Motor sürücüsü yoksa sadece uyarılır: araç zaten
   // hareket edemez, uygulama ve sensörler motorsuz da denenebilir (24 Kasım).
@@ -167,7 +185,10 @@ async function sensorHealth(conn, o) {
     ? "LiDAR veri yok: USB kablosunu çıkarın, 10 sn sonra takın, sonra tekrar Bağlan'a basın" +
       (core ? "" : ". Motor sürücüsü de veri göndermiyor: 4S'in sarı soketini sonuna kadar itin")
     : (!core ? "Motor sürücüsü veri yok, araç hareket edemez (motor bataryası takılı ve dolu mu, 4S soketi sonuna kadar itildi mi?). Uygulama ve sensörler yine denenebilir" : "");
-  return { ok: scan && core, scan, core, missing, fix };
+  // Odometri yoksa sadece not düşülür: karar motoru onu kullanmıyor (USE_ODOM false),
+  // ama Driver Station'daki "ölçülen hız" ve kayıtlar boş kalır.
+  const note = scan && core && !odom ? "/odom gelmiyor (ölçülen hız boş kalır, sürüşü etkilemez)" : "";
+  return { ok: scan && core, scan, core, odom, missing, fix, note };
 }
 
 // ---------------------------------------------------------------- tek tıkla hazırla
@@ -223,7 +244,7 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
     if (/proc/.test(running.out)) {
       step("bringup", "run", "Açık, sensörler kontrol ediliyor…");
       health = await sensorHealth(conn, o);
-      if (health.ok) step("bringup", "skip", "Zaten açık, LiDAR ve motor sürücüsü veri gönderiyor");
+      if (health.ok) step("bringup", "skip", "Zaten açık, LiDAR ve motor sürücüsü veri gönderiyor" + (health.note ? `. ${health.note}` : ""));
       else if (health.scan) step("bringup", "warn", health.fix);   // sadece motor yok: yeniden açmak düzeltmez
       else step("bringup", "run", `Açık ama ${health.missing} veri göndermiyor, yeniden açılıyor…`);
     }
@@ -256,7 +277,7 @@ async function prepare({ hosts, password, user = DEFAULTS.user, step, opts = {} 
         step("bringup", "fail", health.fix);
         return { ok: false, host, reason: "sensors" };
       }
-      if (health.ok) step("bringup", "ok", "LiDAR ve motor sürücüsü veri gönderiyor");
+      if (health.ok) step("bringup", "ok", "LiDAR ve motor sürücüsü veri gönderiyor" + (health.note ? `. ${health.note}` : ""));
       else step("bringup", "warn", health.fix);
     }
 

@@ -17,7 +17,7 @@ import { mountCamera, renderCamera, setOverlay } from "./views/camera.js";
 import { renderTelemetry } from "./views/telemetry.js";
 import { mountLog, renderLog } from "./views/log.js";
 import { setHealthVisible } from "./views/health.js";
-import { mountConnect, renderConnect } from "./views/connect.js";
+import { mountConnect, renderConnect, MAC_PERMISSION_MSG } from "./views/connect.js";
 
 const $ = (id) => document.getElementById(id);
 let settings = loadSettings();
@@ -51,10 +51,52 @@ async function doMode(mode) {
   if (!r.ok) flash(r.message);
 }
 
+// Basla/Durdur cevabi gelene kadar (record.sh birkac sn suruyor) dugme kilitli: iki kez
+// basilinca iki kayit ya da iki "durduruldu" olayi cikiyordu (26 Kasim).
+let recPending = false;
 async function toggleRecord() {
+  if (recPending) return;
+  recPending = true;
+  notify();
   const rec = store.robot?.recording;
-  const r = rec?.active ? await record("stop") : await record("start", $("recName").value.trim());
-  flash(r.message || "");
+  const stopping = !!rec?.active;
+  try {
+    const r = stopping ? await record("stop") : await record("start", $("recName").value.trim());
+    flash(r.message || "");
+    // Durdurunca kayitlar bilgisayara insin (arac Enable olursa indirme bekler)
+    if (stopping && r.ok) downloadRecords(true);
+  } finally {
+    recPending = false;
+    notify();
+  }
+}
+
+// ---------------------------------------------------------------- kayitlari indir
+const recApi = window.ds?.rec || null;
+let lastDlDir = null;
+async function downloadRecords(auto = false) {
+  if (!recApi) return;
+  if (!isConnected() && !auto) { flash("Önce araca bağlanın"); return; }
+  addEvent("info", auto ? "Kayıtlar bilgisayara indiriliyor (araç Enable olunca bekler)" : "Kayıtlar indiriliyor");
+  const r = await recApi.download(settings.host);
+  if (r.dir) lastDlDir = r.dir;
+  addEvent(r.ok ? (r.nfiles ? "ok" : "info") : "warn", r.ok && r.nfiles ? `${r.message}: ${r.dir}` : r.message);
+}
+
+function renderDownload(st) {
+  if (!recApi) return;
+  const d = st.ui.download;
+  $("dlBtn").hidden = false;
+  $("dlBtn").textContent = d?.active ? "Durdur" : "İndir";
+  $("dlBtn").disabled = !d?.active && st.conn.status !== "connected";
+  $("dlOpen").hidden = false;
+  const el = $("dlStatus");
+  el.classList.toggle("paused", !!d?.paused);
+  if (!d?.active) { el.textContent = ""; return; }
+  if (!d.total) { el.textContent = "Jetson'daki kayıtlar listeleniyor…"; return; }
+  const pct = Math.floor(d.done / d.total * 100);
+  el.textContent = `⤓ %${pct} · ${d.files}/${d.nfiles} dosya · ${(d.done / 1e6).toFixed(0)}/${(d.total / 1e6).toFixed(0)} MB`
+    + (d.paused ? ` · bekliyor: ${d.paused}` : "");
 }
 
 // ---------------------------------------------------------------- klavye
@@ -84,6 +126,11 @@ function openSettings() {
   $("setPort").value = settings.port;
   $("setSound").checked = settings.sound;
   $("setOverlay").checked = settings.overlay;
+  $("setPw").value = "";
+  if (window.ds?.jetson) {
+    $("pwSet").hidden = false;
+    window.ds.jetson.hasPassword().then((has) => { $("pwState").textContent = has ? "(kayıtlı)" : "(kayıtlı değil)"; });
+  }
   $("settingsModal").hidden = false;
   $("setHost").focus();
 }
@@ -107,6 +154,11 @@ function saveFromModal() {
     flash("Adres değiştirmeden önce Disable");
     return;
   }
+  const pw = $("setPw").value;
+  if (pw && window.ds?.jetson) {
+    window.ds.jetson.setPassword(pw).then((ok) => addEvent(ok ? "info" : "warn",
+      ok ? "Jetson şifresi bu bilgisayara kaydedildi" : "Şifre kaydedilemedi (anahtarlık kullanılamıyor)"));
+  }
   settings = { ...settings, host, port, sound: $("setSound").checked, overlay: $("setOverlay").checked };
   saveSettings(settings);
   $("settingsModal").hidden = true;
@@ -117,15 +169,57 @@ function saveFromModal() {
 function renderRecord(st) {
   const rec = st.conn.status === "connected" ? st.robot?.recording : null;
   const btn = $("recBtn");
-  btn.disabled = st.conn.status !== "connected";
+  btn.disabled = st.conn.status !== "connected" || recPending;
   btn.classList.toggle("on", !!rec?.active);
-  $("recLabel").textContent = rec?.active ? "Durdur" : "Başlat";
+  $("recLabel").textContent = recPending ? "Bekleyin…" : rec?.active ? "Durdur" : "Başlat";
   $("recName").disabled = !!rec?.active;
   if (rec?.active) {
     const t = rec.for || 0;
     $("recStatus").textContent = `● ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
   } else {
     $("recStatus").textContent = "";
+  }
+}
+
+// Arac Enable iken indirme durur (Wi-Fi sadece surus icin kalsin)
+let lastCarEnabled = null;
+function carToDownloader() {
+  if (!recApi) return;
+  const en = isEnabled();
+  if (en !== lastCarEnabled) { lastCarEnabled = en; recApi.car(en); }
+}
+
+// ---------------------------------------------------------------- adres degistiyse yeniden bul
+// Hotspot/Wi-Fi'da Jetson'in adresi degisebiliyor. Eskiden uygulama kayitli eski adrese
+// sonsuza kadar "araniyor" diyordu, Araca Baglan'a elle basmak gerekiyordu (26 Kasim).
+// Simdi 8 sn baglanti yoksa kopru agda sessizce aranir, bulunursa yeni adres kaydedilir.
+// Sadece kopru aranir (SSH yok, hicbir sey baslatilmaz), arac Enable edilmez.
+let lostSince = null, finding = false, lastFind = 0;
+async function rediscover(st) {
+  const api = window.ds?.jetson;
+  if (!api || finding) return;
+  if (st.conn.status === "connected") { lostSince = null; return; }
+  const now = Date.now();
+  if (lostSince == null) { lostSince = now; return; }
+  if (now - lostSince < 8000 || now - lastFind < 15000) return;
+  if (!$("connectModal").hidden) return;              // Araca Baglan zaten calisiyor
+  finding = true;
+  lastFind = now;
+  try {
+    const r = await api.find(settings.host, true);
+    if (r.bridge && store.conn.status !== "connected") {
+      if (r.bridge !== settings.host) {
+        addEvent("info", `Araç yeni adreste bulundu: ${r.bridge} (eski: ${settings.host})`);
+        settings = { ...settings, host: r.bridge, port: 5805 };
+        saveSettings(settings);
+        applySettings(true);
+      }
+    } else if (r.reason === "mac-permission" && !rediscover.warned) {
+      rediscover.warned = true;
+      addEvent("error", MAC_PERMISSION_MSG);
+    }
+  } catch { /* bir dahaki sefere */ } finally {
+    finding = false;
   }
 }
 
@@ -158,6 +252,12 @@ function init() {
     b.addEventListener("click", () => doMode(b.dataset.mode));
   }
   $("recBtn").addEventListener("click", toggleRecord);
+  if (recApi) {
+    recApi.onState((d) => { store.ui.download = d; notify(); });
+    $("dlBtn").addEventListener("click", () => (store.ui.download?.active ? recApi.cancel() : downloadRecords()));
+    $("dlOpen").addEventListener("click", () => recApi.open(lastDlDir));
+  }
+  window.ds?.version?.().then((v) => { $("appVersion").textContent = `Sürüm ${v}`; });
 
   $("settingsBtn").addEventListener("click", openSettings);
   $("target").addEventListener("click", openSettings);
@@ -183,6 +283,9 @@ function init() {
     renderCamera(st);
     renderTelemetry(st);
     renderRecord(st);
+    renderDownload(st);
+    carToDownloader(st);
+    rediscover(st);
     renderLog(st);
     renderConnect(st);
   });

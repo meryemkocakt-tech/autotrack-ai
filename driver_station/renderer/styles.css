@@ -403,3 +403,12 @@ body[data-conn="disconnected"] .steer-val { color: var(--dim); }
 .car-ctl { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .car-ctl .muted { margin-right: auto; font-size: 11px; }
 .btn.danger { border-color: #7f1d1d; color: #ffb4ae; }
+
+/* 27 Kasim: RB uyarisi, kayit indirme, ayarlarda sifre */
+.joy b.warn { background: var(--amber, #f5a524); color: #1a1200; }
+.rb-hint { margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(245, 165, 36, .14);
+           color: var(--amber, #f5a524); font-size: 12px; font-weight: 600; }
+.dl-status { font: 11px var(--mono); color: var(--dim); max-width: 340px; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; }
+.dl-status.paused { color: var(--amber, #f5a524); }
+.pw-set { margin-top: 6px; }

@@ -15,6 +15,7 @@ export const store = {
   ui: {
     message: "",              // kontrol paneli altindaki kisa uyari
     pendingMode: null,
+    download: null,           // kayit indirme durumu (downloads.js)
   },
 };
 

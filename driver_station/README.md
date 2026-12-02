@@ -16,7 +16,7 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
   - Bağlantı, Robot Kodu (FRC'deki "No Robot Code" gibi) ve Joystick
   - Kamera, LiDAR, şerit, engel ve tanıyıcı (her biri kaç Hz)
   - Ping ve saat
-- **Hareket paneli:** komut hızı, çıkış hızı, ölçülen hız, direksiyon göstergesi, LB/Start tuşları.
+- **Hareket paneli:** komut hızı, çıkış hızı, odom hızı (VESC düşük hızda yanlış ölçüyor, sadece yaklaşık), direksiyon göstergesi, LB/RB/Start tuşları. Otonomda Enable verilmiş ama RB basılı değilse "RB basılı değil: araç gitmez" uyarısı çıkar.
 - **Şerit ve engel:** yanal sapma, açı, çizgi sayısı; engel mesafesi 0,5 m ve 1,0 m bölgeleriyle.
 - **Olay kaydı:** mod değişimleri, bağlantı ve uyarılar. Tek tuşla .txt olarak kaydedilir.
 - **Ön Kontrol sekmesi** (pist günü listesi):
@@ -24,15 +24,27 @@ FRC Driver Station mantığında, Mac ve Windows'ta çalışan masaüstü uygula
   - Model dosyası
   - Her kanal geliyor mu
   - `REQUIRE_OBSTACLE`, Start tuşu, hızlar, PID ayarları
-- **Kayıt düğmesi:** `scripts/record.sh` ile rosbag kaydını başlatır ve durdurur.
+- **Kayıt düğmesi:** `scripts/record.sh` ile rosbag kaydını başlatır ve durdurur. Kamera sıkıştırıcı (`scripts/kamera_sikistir.py`) açık değilse kendisi açar, kayıt bitince kapatır; ayrı terminal gerekmez.
+- **Kayıtları indir:** Kayıt **Durdur**'dan sonra son 12 saatin telemetri CSV'leri ve launch log'ları kendiliğinden bilgisayara iner. Bag klasörleri (kamera videosu) inmez, çünkü büyük dosyalar hotspot'u dolduruyordu; gerekirse terminalden: `scp -r nvidia@<jetson-ip>:~/bags/<klasör> .` Dosyalar şuraya iner: **Belgeler/AutoTrack Kayitlari/<gün>/**. **İndir** düğmesiyle elle de başlatılır, **Klasör** düğmesi klasörü açar.
+  - Araç Enable iken indirme durur, Disable olunca kaldığı yerden devam eder. Wi-Fi gecikmesi görülünce 10 sn bekler. Hız 2 MB/sn ile sınırlı, sürüş bağlantısı yorulmasın.
+  - Zaten inmiş dosyalar tekrar inmez. Yarım kalan dosya sonraki indirmede kaldığı yerden devam eder.
+  - Jetson şifresi gerekir (Araca Bağlan'da ya da Ayarlar'da bir kez girilir).
 - **Sesli uyarılar:** Enable, Disable, bağlantı kopması ve kritik akü için.
 - **Saha ayarları:** Ekran uyumaz. Pencere arkadayken de bağlantı sinyali kesilmez.
 
 ## Kurulum (terminal gerekmez)
 
 **Kurulum dosyası (önerilen):** GitHub'da **Actions → "Driver Station kurulum dosyalari" → Run workflow**. ~5 dk sonra aynı sayfanın altındaki **Artifacts** bölümünden indir:
-- **Windows:** `AutoTrack-Driver-Station-...-win-x64.exe` → çift tıkla, kur. Masaüstünde ve Başlat menüsünde simgesi olur. İlk açılışta "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır** (dosya imzasız).
-- **Mac:** `.dmg` → uygulamayı Applications'a sürükle. İlk açılışta **sağ tık → Aç** (imzasız).
+- **Windows:** `AutoTrack-Driver-Station-...-win-x64.exe` → çift tıkla, kur. Masaüstünde ve Başlat menüsünde simgesi olur.
+  - Mavi **"Windows bilgisayarınızı korudu"** (SmartScreen) penceresi çıkarsa: **Ek bilgi** yazısına tıkla → **Yine de çalıştır**. Dosya imzasız olduğu için çıkıyor, her yeni sürümde bir kez görülür.
+  - Kurulum "AutoTrack Driver Station kapatılamaz" derse: 1.2.0'dan itibaren kurulum açık kalan uygulamayı kendisi kapatıyor. Eski kurulum dosyasında çıkarsa Görev Yöneticisi'nde "AutoTrack Driver Station" süreçlerini sonlandırıp **Yeniden Dene**.
+- **Mac:** `.dmg` → uygulamayı Applications'a sürükle (eski sürüm açıksa önce kapat, "Değiştir" de).
+  - İlk açılışta **"AutoTrack Driver Station" Açılmadı** uyarısı çıkar (uygulama imzasız). **Çöp Sepeti'ne Taşı'ya basma**, **Bitti** de.
+    Sonra **Sistem Ayarları → Gizlilik ve Güvenlik**'te aşağı kaydır, "AutoTrack Driver Station engellendi" yanındaki **Yine de Aç**'a bas, şifreni gir.
+    Bu her yeni sürümde bir kez gerekir; sonra uygulama Uygulamalar'dan / Dock'tan normal açılır, Terminal gerekmez.
+  - İlk aramada "yerel ağdaki aygıtları bulma" izni sorulur: **İzin Ver**.
+  - Uygulama "Mac ağa erişime izin vermiyor" ya da "Jetson bulunamadı" der ama Terminal'den açınca bağlanırsa: **Sistem Ayarları → Gizlilik ve Güvenlik → Yerel Ağ**'da AutoTrack Driver Station'ı **kapatıp tekrar aç** (açık görünse de). macOS bu izni bazen yeniden başlatmadan sonra unutuyor.
+  - Hâlâ olmazsa `driver_station/AutoTrack-Driver-Station.command` dosyasına çift tıkla: uygulamayı Terminal'in izniyle açar. Açıldıktan sonra Terminal penceresi kapatılabilir, uygulama kapanmaz.
 Kod güncellenince workflow tekrar çalıştırılır, yeni sürüm eskisinin üstüne kurulur.
 
 **Kurulum dosyası olmadan (Windows):** `driver_station/AutoTrack-Driver-Station.bat` dosyasına çift tıkla. Masaüstüne kısayol için: sağ tık → Gönder → Masaüstü (kısayol oluştur). Node.js kurulu olmalı.
@@ -59,6 +71,9 @@ Sağ üstteki **ARACA BAĞLAN** düğmesi, sürüş başındaki bütün komutlar
 - Hangi adımda sorun çıktıysa o satır kırmızı olur ve sebebi yazar. Kayıtlar Jetson'da `~/autotrack_logs/bringup_latest.log` ve `launch_latest.log`.
 - Ayarlar (⚙) altında: **Jetson'ı yeniden başlat**, **Jetson'ı kapat** (önce düğümleri durdurur), **Şifreyi unut**.
 - Sadece masaüstü uygulamasında var; tarayıcıdan açılan arayüzde bu düğme görünmez.
+- **Adres değişirse:** Bağlantı 8 sn yoksa uygulama köprüyü ağda kendisi arar (sadece arar, hiçbir şey başlatmaz). Jetson yeni bir adres almışsa oraya bağlanır ve adresi kaydeder. Wi-Fi kısa süre kopup geri gelince de kendisi bağlanır; araç bu sırada Disable olur, Enable'ı tekrar siz verirsiniz.
+- **Düğümler birbirini görmüyorsa:** Bağlandıktan 10 sn sonra köprüye LiDAR, kamera ve karar düğümü geliyor mu bakılır. Gelmiyorsa Olaylar'a "ROS düğümleri birbirini görmüyor: Jetson'ı yeniden başlat" yazar.
+- Ayarlar'da Jetson şifresi girilebilir/değiştirilebilir ve uygulama sürümü görünür.
 
 **Ön koşul:** Önce 3S ve 4S takılı olmalı (4S'in sarı soketi sonuna kadar), Jetson açılıp 2 dakika beklenmeli. Jetson ve laptop aynı Wi-Fi'da (ya da aynı telefon hotspot'unda) olmalı. Jetson o ağa bir kez bağlandıysa her açılışta kendisi bağlanır. **Mac:** ilk taramada "yerel ağdaki aygıtları bulma" izni sorulur, **İzin Ver** deyin; yoksa Jetson bulunamaz.
 

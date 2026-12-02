@@ -184,43 +184,92 @@ class Control:
 
 
 class Recorder:
-    """scripts/record.sh ile ros2 bag kaydini baslatir/durdurur."""
+    """scripts/record.sh ile ros2 bag kaydini baslatir/durdurur.
+
+    Kamera kaydi icin scripts/kamera_sikistir.py gerekiyor. Eskiden elle ayri terminalde
+    acilmasi gerekiyordu, unutulunca kayit kamerasiz basliyordu (26 Kasim). Artik kayit
+    baslarken calismiyorsa burada acilir, kayit durunca (biz actiysak) kapatilir.
+    """
+
+    COMPRESSOR = "kamera_sikistir.py"
 
     def __init__(self, root=ROOT):
+        self.root = root
         self.script = os.path.join(root, "scripts", "record.sh")
+        self.compressor = os.path.join(root, "scripts", self.COMPRESSOR)
         self.name = None
         self.since = None
+        self.started_compressor = False
+        # Baslat'a iki kez basilinca iki kayit acilmasin (record.sh birkac sn suruyor)
+        self.lock = threading.Lock()
 
-    def active(self):
+    @staticmethod
+    def _running(pattern):
         try:
-            out = subprocess.run(["pgrep", "-f", "ros2 bag record"], capture_output=True, timeout=2)
+            out = subprocess.run(["pgrep", "-f", pattern], capture_output=True, timeout=2)
             return out.returncode == 0
         except Exception:
             return False
 
+    def active(self):
+        return self._running("ros2 bag record")
+
+    def _start_compressor(self):
+        """Kamera sikistiriciyi acar. Dondurdugu: kamera kaydedilecek mi."""
+        if self._running("[k]amera_sikistir.py"):
+            return True
+        if not os.path.isfile(self.compressor):
+            return False
+        log = open(os.path.expanduser("~/autotrack_logs/kamera_sikistir.log"), "ab") \
+            if os.path.isdir(os.path.expanduser("~/autotrack_logs")) else subprocess.DEVNULL
+        subprocess.Popen(["python3", self.compressor], cwd=self.root, stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=log, start_new_session=True)
+        self.started_compressor = True
+        # Kanalin ROS'ta gorunmesi icin kisa bekleme (record.sh kanal listesine bakiyor)
+        for _ in range(10):
+            time.sleep(0.5)
+            if not self._running("[k]amera_sikistir.py"):
+                return False
+        return True
+
+    def _stop_compressor(self):
+        if self.started_compressor:
+            subprocess.run(["pkill", "-INT", "-f", "[k]amera_sikistir.py"], capture_output=True)
+            self.started_compressor = False
+
     def start(self, name):
-        if self.active():
-            return False, "Kayit zaten calisiyor"
-        if not os.path.isfile(self.script):
-            return False, "scripts/record.sh yok"
-        safe = "".join(c for c in (name or "surus") if c.isalnum() or c in "-_")[:40] or "surus"
-        # Kamera kanali yoksa record.sh soru sorar; "e" = kamerasiz devam
-        p = subprocess.Popen(["bash", self.script, safe], stdin=subprocess.PIPE,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not self.lock.acquire(blocking=False):
+            return False, "Kayit zaten baslatiliyor, bekleyin"
         try:
-            p.communicate(b"e\n", timeout=15)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            return False, "record.sh cevap vermedi"
-        if p.returncode != 0:
-            return False, "record.sh hata verdi (disk dolu olabilir)"
-        self.name, self.since = safe, time.time()
-        return True, "Kayit basladi: %s" % safe
+            if self.active():
+                return False, "Kayit zaten calisiyor"
+            if not os.path.isfile(self.script):
+                return False, "scripts/record.sh yok"
+            safe = "".join(c for c in (name or "surus") if c.isalnum() or c in "-_")[:40] or "surus"
+            cam = self._start_compressor()
+            # Kamera kanali yoksa record.sh soru sorar; "e" = kamerasiz devam
+            p = subprocess.Popen(["bash", self.script, safe], stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                p.communicate(b"e\n", timeout=20)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                self._stop_compressor()
+                return False, "record.sh cevap vermedi"
+            if p.returncode != 0:
+                self._stop_compressor()
+                return False, "record.sh hata verdi (disk dolu olabilir)"
+            self.name, self.since = safe, time.time()
+            return True, "Kayit basladi: %s%s" % (safe, "" if cam else " (KAMERASIZ: kamera_sikistir.py acilamadi)")
+        finally:
+            self.lock.release()
 
     def stop(self):
+        was = self.active()
         subprocess.run(["pkill", "-INT", "-f", "ros2 bag record"], capture_output=True)
+        self._stop_compressor()
         self.name, self.since = None, None
-        return True, "Kayit durduruldu"
+        return True, "Kayit durduruldu" if was else "Kayit zaten kapaliydi"
 
     def snapshot(self):
         active = self.active()
@@ -249,6 +298,9 @@ class Hub:
         self.events = deque(maxlen=200)
         self.event_id = 0
         self.last_state = None
+        # Kopru her acilista olay numaralarina 1'den baslar. Uygulama eski numaralari "gordum"
+        # sanip yeni olaylari atlamasin diye her acilisin kendi kimligi var.
+        self.boot = "%x" % int(time.time() * 1000)
 
     # ---- veri girisi ------------------------------------------------------
     def event(self, level, text):
@@ -292,7 +344,9 @@ class Hub:
         return {"voltage": round(v, 2), "cells": self.cells, "per_cell": round(per, 3),
                 "percent": round(pct), "level": level}
 
-    def status(self, since_event=0):
+    def status(self, since_event=0, with_recording=None):
+        if with_recording is None:
+            with_recording = since_event == 0
         now = self.clock()
         with self.lock:
             v = dict(self.values)
@@ -300,6 +354,7 @@ class Hub:
         ch = {c: self._chan(c, now) for c in self.CHANNELS}
         return {
             "server_time": time.time(),
+            "boot": self.boot,
             "control": self.control.snapshot(),
             "ds_value": self.control.value(),
             "robot": {
@@ -317,12 +372,12 @@ class Hub:
                          "side_free": v.get("side_free")},
             "detections": v.get("detections", []),
             "det_notes": v.get("det_notes", []),
-            "joy": {"lb": v.get("joy_lb", False), "start": v.get("joy_start", False)},
+            "joy": {"lb": v.get("joy_lb", False), "rb": v.get("joy_rb"), "start": v.get("joy_start", False)},
             "camera": {"width": self.frames.size[0], "height": self.frames.size[1],
                        "src_width": v.get("src_w"), "src_height": v.get("src_h")},
             "battery": self.battery(now),
             "channels": ch,
-            "recording": self.recorder.snapshot() if since_event == 0 else None,
+            "recording": self.recorder.snapshot() if with_recording else None,
             "events": events,
         }
 
@@ -489,7 +544,8 @@ def make_handler(hub: Hub):
             try:
                 while True:
                     full = n % 10 == 0              # saniyede bir kayit durumu da gelsin
-                    st = hub.status(0 if full else max(last_event, 1))
+                    # Olaylar sadece yenileri; kayit durumu saniyede bir (pgrep pahali)
+                    st = hub.status(last_event, with_recording=full)
                     if st["events"]:
                         last_event = st["events"][-1]["id"]
                     msg = "data: %s\n\n" % json.dumps(st)

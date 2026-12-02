@@ -65,6 +65,7 @@ def run_ros(cfg, hub):
     ds = cfg["driver_station"]
     lb_i = int(cfg["joystick"].get("lb_button", 4))
     start_i = int(cfg["joystick"].get("start_button", 9))
+    rb_i = int(cfg["joystick"].get("rb_button", 5))
     cam_period = 1.0 / float(ds.get("camera_fps", 15))
     cam_width = int(ds.get("camera_width", 896))
     cam_quality = int(ds.get("camera_quality", 60))
@@ -110,7 +111,8 @@ def run_ros(cfg, hub):
         def _joy(self, m):
             b = m.buttons
             hub.update("joy", joy_lb=lb_i < len(b) and b[lb_i] == 1,
-                       joy_start=start_i < len(b) and b[start_i] == 1)
+                       joy_start=start_i < len(b) and b[start_i] == 1,
+                       joy_rb=rb_i < len(b) and b[rb_i] == 1)
 
         def _dets(self, m):
             out = []
@@ -242,7 +244,7 @@ def run_demo(cfg, hub, port):
              "status": "react" if d["h"] >= 85 else "far",
              "text": "DUR levhasi: 3 sn bekleniyor" if d["h"] >= 85
                      else "uzak (%d/85 px), henuz tepki yok" % d["h"]} for d in dets])
-        hub.update("joy", joy_lb=lb, joy_start=False)
+        hub.update("joy", joy_lb=lb, joy_start=False, joy_rb=(v == DS_ENABLED and not lb))
         hub.update("lidar")
         hub.update("battery", battery_v=battery + random.gauss(0, 0.01))
         if cv2 is not None and t - last_frame >= 1 / 15:

@@ -1,7 +1,7 @@
 {
   "name": "autotrack-driver-station",
   "productName": "AutoTrack Driver Station",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "AutoTrack AI araci icin FRC tarzi Driver Station (Mac + Windows)",
   "main": "main.js",
   "author": "AutoTrack AI (IKU)",
@@ -25,6 +25,7 @@
       "preload.js",
       "jetson.js",
       "heartbeat.js",
+      "downloads.js",
       "renderer/**/*"
     ],
     "mac": {
@@ -37,7 +38,10 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Driver Station, aynı Wi-Fi'daki Jetson'a (araç) bağlanmak için yerel ağa erişir."
+      }
     },
     "win": {
       "target": [
@@ -54,9 +58,11 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AutoTrack Driver Station"
+      "shortcutName": "AutoTrack Driver Station",
+      "include": "installer/installer.nsh"
     },
-    "artifactName": "AutoTrack-Driver-Station-${version}-${os}-${arch}.${ext}"
+    "artifactName": "AutoTrack-Driver-Station-${version}-${os}-${arch}.${ext}",
+    "afterPack": "installer/afterPack.js"
   },
   "dependencies": {
     "ssh2": "^1.16.0"

@@ -10,6 +10,11 @@ let getSettings = () => ({});
 
 export const connectAvailable = () => !!api;
 
+// macOS Sequoia+: imzasız uygulamada "Yerel Ağ" izni açık görünse de bazen çalışmıyor (26 Kasım).
+export const MAC_PERMISSION_MSG = "Mac ağa erişime izin vermiyor: Sistem Ayarları > Gizlilik ve Güvenlik > Yerel Ağ'da "
+  + "AutoTrack Driver Station'ı kapatıp tekrar açın (zaten açıksa da). Olmazsa uygulamayı "
+  + "'AutoTrack-Driver-Station.command' ile açın.";
+
 function setStep(id, state, text = "") {
   const li = document.querySelector(`#connectSteps li[data-step="${id}"]`);
   if (!li) { if (state === "fail") msg(text); return; }
@@ -83,8 +88,17 @@ async function run() {
         return;
       }
       if (!found.ssh.length) {
-        setStep("find", "fail", "Bulunamadı");
-        msg("Jetson açık mı ve laptopla aynı Wi-Fi'da mı? Hotspot'ta ise Jetson'ın bağlandığını kontrol edin.");
+        if (found.reason === "mac-permission") {
+          setStep("find", "fail", "Mac izin vermiyor");
+          msg(MAC_PERMISSION_MSG);
+        } else if (found.reason === "nonet") {
+          setStep("find", "fail", "Ağ yok");
+          msg("Laptop hiçbir Wi-Fi'a bağlı değil. Jetson'ın bağlı olduğu Wi-Fi'a ya da hotspot'a bağlanın.");
+        } else {
+          setStep("find", "fail", "Bulunamadı");
+          msg("Ağda Jetson yok. Jetson açık mı (fan dönüyor mu), laptopla aynı Wi-Fi'da mı? Hotspot'ta ise telefonda "
+            + "bağlı cihazlar listesinde 'ubuntu' görünüyor mu? Jetson yeni açıldıysa 1 dakika bekleyip tekrar deneyin.");
+        }
         return;
       }
       setStep("find", "ok", found.ssh.join(", "));
@@ -125,6 +139,20 @@ function finish(host) {
   addEvent("ok", `Araca Bağlan: sistem hazır (${host})`);
   onConnected(host);
   setTimeout(() => { if (!busy) $("connectModal").hidden = true; }, 1200);
+  setTimeout(checkNodesSeeEachOther, 10000);
+}
+
+// ROS düğümleri bazen birbirini görmüyor: sensörler Jetson'da veri gönderiyor ama köprü ve
+// karar düğümü hiçbir şey almıyor (Esma, 23 Kasım: stop/start sonrası). Bağlandıktan 10 sn sonra
+// köprüye LiDAR ve kamera geliyor mu bakılır; gelmiyorsa ne yapılacağı söylenir.
+function checkNodesSeeEachOther() {
+  if (!isConnected()) return;
+  const ch = store.robot?.channels || {};
+  const dead = [["lidar", "LiDAR"], ["camera", "kamera"], ["state", "karar düğümü"]]
+    .filter(([k]) => ch[k] && !ch[k].alive).map(([, n]) => n);
+  if (!dead.length) return;
+  addEvent("error", `Köprüye ${dead.join(", ")} gelmiyor. Sensörler açık olduğu hâlde geliyorsa ROS düğümleri birbirini `
+    + "görmüyor demektir: Ayarlar > Jetson'ı yeniden başlat, 2 dakika sonra tekrar Araca Bağlan.");
 }
 
 // AutoTrack'i durdurup yeniden açmak düğümleri birbirinden koparıyor (Esma, 23 Kasım).

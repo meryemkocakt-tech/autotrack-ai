@@ -58,7 +58,10 @@ function openEvents() {
     try { data = JSON.parse(ev.data); } catch { return; }
     store.robot = { ...store.robot, ...data, recording: data.recording ?? store.robot?.recording };
     store.conn.lastData = performance.now();
-    for (const e of data.events || []) addEvent(e.level, e.text, e.wall, e.id);
+    // Olay saatleri Jetson'un saatiyle geliyor; Jetson'da saat pili yok, saat kayabiliyor ve
+    // olaylar laptopun kendi olaylarıyla karışık sırada görünüyordu (26 Kasım). Laptop saatine çevrilir.
+    const skew = data.server_time ? Date.now() / 1000 - data.server_time : 0;
+    for (const e of data.events || []) addEvent(e.level, e.text, e.wall + skew, `${data.boot || ""}:${e.id}`);
     if (store.conn.status !== "connected") setStatus("connected");
     notify();
   };
