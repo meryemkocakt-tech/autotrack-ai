@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from state_machine import (DecisionFSM, Inputs, Detection, MANUAL_OVERRIDE,
-                           DRIVE, SLOW_DOWN, AVOID_OBSTACLE)
+                           DRIVE, SLOW_DOWN, AVOID_OBSTACLE, PARK)
 from bozuk_yol_gecisi import BozukYolGecisi
 
 # Esma'nin serit kaydirma modulu (src/control/lane_offset.py): sollama, bozuk yol ve parkta
@@ -66,6 +66,10 @@ CORE_PARAMS = {
     "VIRAJ_ACI_BAS": 0.25,
     "VIRAJ_ACI_TAM": 0.40,
     "VIRAJ_SUZGEC": 0.25,
+    # 2 Aralik pist: parkta arac cebe kaydiktan sonra burnu 0,2-0,6 rad saga bakiyor,
+    # HEADING_GAIN (0,15) duzeltmeye yetmiyor, kutunun onunde capraz duruyor.
+    # Kayma bitince aci agirligi bu olur (0 = kapali, HEADING_GAIN gecerli).
+    "PARK_HEADING_GAIN": 0.0,
     # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
     "DS_TIMEOUT": 0.5,
     # Arac gercekten hareket etmiyorsa (odometri bu hizin altinda) PID integrali biriktirmez.
@@ -408,7 +412,13 @@ class DecisionCore:
                 self._viraj_kapali_t = t + 1.5
                 self._viraj_aci = 0.0
             viraj = t >= getattr(self, "_viraj_kapali_t", -1.0)
-            steering = self.pid.compute(self._pid_error(lateral, heading, viraj), line_count, t,
+            hata = self._pid_error(lateral, heading, viraj)
+            kp = self.p.get("PARK_HEADING_GAIN", 0.0)
+            if (state == PARK and _ok(kp) and kp > 0.0 and lateral is not None and _ok(heading)
+                    and self.offset is not None and self.offset.active
+                    and abs(self.offset.offset(t)) >= 0.95 * abs(float(self.fsm.p["PARK_SHIFT_M"]))):
+                hata = lateral + float(kp) * float(heading)    # cebe kaydi: once burnu duzelt
+            steering = self.pid.compute(hata, line_count, t,
                                         integrate=self._integrate_ok(t, decision.speed))
         if not _ok(steering):
             self.pid.reset()

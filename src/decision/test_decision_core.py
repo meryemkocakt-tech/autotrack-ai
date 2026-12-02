@@ -462,3 +462,33 @@ class TestEngelKilidi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestParkAci(unittest.TestCase):
+    """2 Aralik: parkta cebe kaydiktan sonra burun saga bakiyorsa sola duzeltsin."""
+
+    def _park_adimi(self, kazanc):
+        core = started_core(HEADING_GAIN=0.15, PARK_HEADING_GAIN=kazanc)
+
+        class Kaydirma:                       # cebe kayma bitmis (0,52 m'de)
+            active = True
+            def offset(self, t):
+                return 0.52
+            def apply(self, lateral, t):      # olcum zaten cebin ortasina gore
+                return lateral
+        core.offset = Kaydirma()
+        asil = core.fsm.update
+
+        def park_karari(inp):
+            d = asil(inp)
+            d.state, d.speed = "PARK", 0.2
+            return d
+        core.fsm.update = park_karari
+        all_sensors(core, 0.05, lateral=0.0, heading=-0.5)   # burun 0,5 rad saga
+        return core.step(0.05).steering
+
+    def test_kapaliyken_eskisi_gibi(self):
+        self.assertAlmostEqual(self._park_adimi(0.0), 0.075)  # -(0.15 x -0.5)
+
+    def test_acikken_sola_daha_guclu(self):
+        self.assertAlmostEqual(self._park_adimi(0.6), 0.30)   # -(0.6 x -0.5)

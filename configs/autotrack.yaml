@@ -146,6 +146,7 @@ decision_core:
   VIRAJ_ACI_BAS: 0.25      # rad: ortalama aci bunu gecince kazanc artmaya baslar
   VIRAJ_ACI_TAM: 0.40      # rad: bu acida kazanc VIRAJ_GAIN olur
   VIRAJ_SUZGEC: 0.25       # aci ortalamasi (20 Hz'de ~0,3 sn); 1 = suzgec yok
+  PARK_HEADING_GAIN: 0.0   # 2 Aralik: parkta cebe kayinca aci agirligi (0 = kapali). Pistte 0.5-0.6 denenecek
                           # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
                           # takipcide dogrulandi (sag viraj karelerinde aci +). 26 Kasim pist: 0.3 ile
                           # zikzak, 0.15 ile iki viraj zikzaksiz. Sorun olursa 0 yap.
