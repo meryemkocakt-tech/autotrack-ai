@@ -63,6 +63,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "common"))    # ayar dosyasi okuyucu
 from pid_controller import PIDController            # noqa: E402  (Esma, src/control)
 from state_machine import Detection, DecisionFSM    # noqa: E402
 from decision_core import DecisionCore              # noqa: E402
+from bozuk_yol_gecisi import BozukYolGecisi         # noqa: E402
 from autotrack_config import load_config            # noqa: E402
 
 RATE_HZ = 20.0
@@ -84,7 +85,12 @@ class DecisionNode(Node):
             pid=PIDController(**cfg["pid"]),
             fsm=DecisionFSM(cfg["decision"]),
             params=cfg["decision_core"],
+            lane_offset=cfg.get("lane_offset") or {},
+            bozuk_yol=BozukYolGecisi(cfg["bozuk_yol_gecisi"], cfg["lane_offset"]),
         )
+        if self.core.bozuk_yol.p["enabled"]:
+            self.get_logger().info("Bozuk yol gecisi ACIK (donus %.1f m sonra)"
+                                   % self.core.bozuk_yol.p["donus_mesafe_m"])
 
         # PID sayilari ROS parametresi: arac durmadan ros2 param set ile ayarlanir
         for name in PID_PARAMS:
@@ -98,6 +104,11 @@ class DecisionNode(Node):
         self.create_subscription(Detection2DArray, topics["detections"], self._det_cb, 10)
         self.create_subscription(Bool, topics["intersection"],
                                  lambda m: self.core.on_intersection(self._now(), m.data), 10)
+        # Bozuk yol ve sagdaki 3. serit: Esma'nin lane_node'u (26 Kasim); Sevval'in gecisi de kullanir
+        self.create_subscription(Bool, topics.get("road_damage", "/autotrack/road_damage"),
+                                 lambda m: self.core.on_road_damage(self._now(), m.data), 10)
+        self.create_subscription(Bool, topics.get("right_lane", "/autotrack/right_lane"),
+                                 lambda m: self.core.on_right_lane(self._now(), m.data), 10)
         # Driver Station (laptop): 0 bagli degil, 1 Disable, 2 Enable, 3 Teleop
         self.create_subscription(UInt8, topics.get("ds_control", "/autotrack/ds_control"),
                                  lambda m: self.core.on_ds(self._now(), m.data), 10)
