@@ -72,6 +72,9 @@ CORE_PARAMS = {
     "PARK_HEADING_GAIN": 0.0,
     # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
     "DS_TIMEOUT": 0.5,
+    # NFR-05: Driver Station baglantisi koparsa arac durmasin, RB basili oldugu surece
+    # otonom devam etsin (joystick Jetson'a bagli; RB birakilinca durur). yaml: driver_station.kopunca_devam
+    "DS_KOPUNCA_DEVAM": False,
     # Arac gercekten hareket etmiyorsa (odometri bu hizin altinda) PID integrali biriktirmez.
     # 19 Kasim: RB birakilinca karar DRIVE'da kaldi, integral direksiyonu 0.13'ten 0.31'e tasidi.
     "MOVING_MIN_SPEED": 0.05,
@@ -233,7 +236,7 @@ class DecisionCore:
             return False, "Driver Station: Disable"
         if now == DS_TELEOP:
             return False, "Driver Station: Teleop modu (joystick LB ile surun)"
-        if now == DS_NONE and prev == DS_ENABLED:
+        if now == DS_NONE and prev == DS_ENABLED and not self.p.get("DS_KOPUNCA_DEVAM"):
             return False, "Driver Station baglantisi koptu"
         return now == DS_ENABLED and prev != DS_ENABLED, None
 

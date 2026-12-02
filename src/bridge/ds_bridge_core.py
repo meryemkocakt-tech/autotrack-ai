@@ -108,6 +108,7 @@ class Control:
         self.enabled_since = None
         self.last_hb = None
         self.connected = False
+        self.kopunca_devam = False   # NFR-05: True ise baglanti kopunca Enable kapanmaz (RB guvenligi aracta)
         self.on_event = lambda level, text: None
 
     def heartbeat(self):
@@ -123,7 +124,9 @@ class Control:
             now = self.clock()
             if self.connected and (self.last_hb is None or now - self.last_hb > self.timeout):
                 self.connected = False
-                if self.enabled:
+                if self.enabled and self.kopunca_devam:
+                    self.on_event("warn", "Baglanti koptu: arac RB basili oldugu surece devam ediyor")
+                elif self.enabled:
                     self.enabled = False
                     self.enabled_since = None
                     self.on_event("error", "Baglanti koptu: arac Disable edildi")
