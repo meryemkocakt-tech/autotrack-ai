@@ -323,7 +323,7 @@ class DecisionFSM:
         t = inp.t
         p = self.p
         pedestrian = []
-        # Dur levhasi: goruntuden STOP_SIGN_REARM_S kaybolduysa yeni levha sayilir
+        # Dur levhasi: STOP_SIGN_REARM_S boyunca yakin gorulmediyse yeni levha sayilir
         if not self.stop_sign_armed and t - self.stop_sign_last_seen >= p["STOP_SIGN_REARM_S"]:
             self.stop_sign_armed = True
         for d in self._confident(inp.detections):
@@ -334,7 +334,10 @@ class DecisionFSM:
                     self.stop_sign_ignore_until = (
                         t + p["STOP_SIGN_WAIT"] + p["STOP_SIGN_IGNORE"])
                     self.stop_sign_armed = False
-                self.stop_sign_last_seen = t
+                # 2 Aralik: sadece yakinken say. Arac geri tasininca levha uzakta gorunur
+                # kalsa da STOP_SIGN_REARM_S sonra yeniden durur (elle kapatmak gerekmez).
+                if self._close(d, "CLOSE_H_STOP_SIGN"):
+                    self.stop_sign_last_seen = t
             elif d.cls in (LIGHT_RED, LIGHT_YELLOW) and self._close(d, "CLOSE_H_LIGHT"):
                 self.light_stop = True
                 self.light_last_seen = t
