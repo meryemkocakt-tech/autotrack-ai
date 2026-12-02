@@ -212,7 +212,6 @@ bozuk_yol_gecisi:
   donus_mesafe_m: 2.6      # ~1,2 m onde gorulur + 0,44 bozuk bolge + 0,56 arac boyu
   donus_gecis_mesafe_m: 2.2  # sola donus bu kadar yolda biter
   oturma_max_m: 0.1        # donusten sonra serit kodu 2 cizgiyi ortada gormezse en fazla bu kadar duz git
-  aci_olcum_agirligi: 0.5  # 2 Aralik: donuste aci tahmini olculen aciya cekilir (0 = kapali)
   sag_serit_sart: true     # kamera sagda serit gormeden gecme (26 Kasim duvar olayi)
   yedek_hiz_mps: 0.86      # odometri yoksa yol bu hizla tahmin edilir (26-30 Kasim olcumu)
   tabela_tetik: true      # yol calismasi levhasiyla da basla (esik pistte ayarlanmali)
