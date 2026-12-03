@@ -70,6 +70,18 @@ CORE_PARAMS = {
     # HEADING_GAIN (0,15) duzeltmeye yetmiyor, kutunun onunde capraz duruyor.
     # Kayma bitince aci agirligi bu olur (0 = kapali, HEADING_GAIN gecerli).
     "PARK_HEADING_GAIN": 0.0,
+    # 3 Aralik pist: park dengesizdi. Cebe girerken cizgiler kayboluyor, direksiyon 0'a dusuyor
+    # ve arac ilk kirdigi aciyla capraz gidiyordu (her turda baska yerde). PARK_PLANLI True ise
+    # park, bozuk yol gecisindeki gibi planli yolla yapilir (Sevval'in BozukYolGecisi sinifi,
+    # dosyasi degistirilmeden ayri bir kopya): PARK_SHIFT_M saga S cizerek kay, aci tahminiyle
+    # burnu duzelt, cepte duz git. Cizgiye ihtiyac yok. False = eski yontem (lane_offset).
+    "PARK_PLANLI": False,
+    "PARK_GECIS_M": 2.2,         # saga kayma bu kadar yolda biter (bozuk yol gecisiyle ayni)
+    # Bozuk yol gecisi (ve planli park) bittikten sonra viraj eki bu kadar sn kapali kalir.
+    # Sollama/lane_offset icin 1,5 sn sabit (kisalinca arac karsi seride tasiyor, sim testi).
+    # 3 Aralik pist: gecis biter bitmez ilk viraj basliyor; 1,5 sn kapaliyken virajda aci
+    # 0,5 rad iken direksiyon 0,1 kaliyor, arac viraj disina cikiyordu.
+    "VIRAJ_KAPALI_BOZUK_S": 1.5,
     # Driver Station mesaji bu kadar sn gelmezse "uygulama bagli degil" sayilir.
     "DS_TIMEOUT": 0.5,
     # NFR-05: Driver Station baglantisi koparsa arac durmasin, RB basili oldugu surece
@@ -133,6 +145,7 @@ class DecisionCore:
         self.offset_width = self.offset.p["width"] if self.offset else None
         self.fsm = fsm or DecisionFSM()
         self.bozuk_yol = bozuk_yol or BozukYolGecisi()
+        self.park_plan = None       # PARK_PLANLI: parkta planli yol (BozukYolGecisi kopyasi)
         self.p = dict(CORE_PARAMS)
         if params:
             self.p.update(params)
@@ -204,6 +217,8 @@ class DecisionCore:
         if _ok(speed_mps):
             self.odom = (t, float(speed_mps))
         self.bozuk_yol.on_odom(t, speed_mps)
+        if self.park_plan is not None:
+            self.park_plan.on_odom(t, speed_mps)
 
     def _moving(self, t: float) -> bool:
         """PID integrali biriksin mi: arac hareket ediyorsa ya da hizi bilinmiyorsa evet."""
@@ -339,6 +354,8 @@ class DecisionCore:
         # kaybolmasi "serit kayip" durmasina yol acmasin (gecis kendi sinirlariyla biter).
         if self.bozuk_yol.aktif and line_count == 0:
             line_count = 2
+        if self._park_plan_aktif() and line_count == 0:
+            line_count = 2
 
         decision = self.fsm.update(Inputs(
             t=t,
@@ -353,12 +370,27 @@ class DecisionCore:
             road_damage=damage,
             right_lane=right,
             detections=dets,
+            park_kayiyor=self._park_kayiyor(),
         ))
         self.start_pressed = False
         reasons = decision.reasons + extra
 
+        # Planli park: cebe kayma lane_offset yerine planli yolla (PARK_PLANLI)
+        lane_cmd = decision.lane_cmd
+        if self.p.get("PARK_PLANLI") and lane_cmd == "park":
+            self._park_baslat(t)
+            lane_cmd = None
+        if self.park_plan is not None and decision.state != PARK:
+            self.park_plan = None
+        if self._park_plan_aktif():
+            gec = self.park_plan.adim(t, True, bool(decision.speed) and decision.speed > 0)
+            if gec is None:
+                self.park_plan = None
+            else:
+                reasons = reasons + ["planli park %.2f m" % self.park_plan.kayma_m]
+
         # Hedef seridi kaydir / geri getir (sollama, bozuk yol, park)
-        lateral = self._apply_offset(decision.lane_cmd, lateral, line_count, t)
+        lateral = self._apply_offset(lane_cmd, lateral, line_count, t)
         if self.offset is not None and self.offset.active:
             reasons = reasons + ["hedef kaydirma %.2f m" % self.offset.offset(t)]
 
@@ -383,6 +415,8 @@ class DecisionCore:
         if not decision.speed:
             self.pid.reset()
             self.bozuk_yol.komut(0.0)
+            if self.park_plan is not None:
+                self.park_plan.komut(0.0)
             return Command(state, 0.0, 0.0, True, reasons)
 
         # Kavsakta donus (FR-18): direksiyonu durum makinesi belirler.
@@ -393,15 +427,24 @@ class DecisionCore:
                            True, reasons)
 
         # Gecise girerken ve cikarken PID'in gecmisi (turev, integral) baska hataya ait
-        aktif = self.bozuk_yol.aktif
+        aktif = self.bozuk_yol.aktif or self._park_plan_aktif()
         if aktif != getattr(self, "_bozuk_aktifti", False):
             self.pid.reset()
         self._bozuk_aktifti = aktif
 
+        sonra = float(self.p.get("VIRAJ_KAPALI_BOZUK_S", 1.5))   # bozuk yol / planli park sonrasi
         # Gidiyorsa direksiyonu Esma'nin PID'i belirler.
-        if self.bozuk_yol.aktif:
+        if self._park_plan_aktif():
+            # Planli park: cizgi yok sayilir, plana gore konum tahmini (bozuk yol gibi)
+            self._viraj_kapali_t = t + sonra
+            self._viraj_aci = 0.0
+            steering = self.pid.compute(self.park_plan.hata(None, t), 2, t,
+                                        integrate=self._integrate_ok(t, decision.speed))
+            if _ok(steering):
+                steering += self.park_plan.ileri_besleme()
+        elif self.bozuk_yol.aktif:
             # Gecis: serit olcumu yerine planli yola gore hata (aci terimi icinde)
-            self._viraj_kapali_t = t + 1.5          # gecis sirasinda ve sonrasinda viraj eki kapali
+            self._viraj_kapali_t = t + sonra        # gecis sirasinda ve sonrasinda viraj eki kapali
             self._viraj_aci = 0.0
             hata = self.bozuk_yol.hata(lateral, t)
             steering = self.pid.compute(hata, 2, t,
@@ -410,7 +453,7 @@ class DecisionCore:
                 steering += self.bozuk_yol.ileri_besleme()
         else:
             # Serit degisiminde (sollama, park) ve bittikten sonraki 1,5 sn viraj eki kapali:
-            # manevrada aci bilerek buyuk, ek devreye girerse arac donuste karsi seride tasiyor.
+            # manevrada aci bilerek buyuk, ek devreye girerse arac karsi seride tasiyor.
             if self.offset is not None and self.offset.active:
                 self._viraj_kapali_t = t + 1.5
                 self._viraj_aci = 0.0
@@ -428,4 +471,36 @@ class DecisionCore:
             self.bozuk_yol.komut(0.0)
             return Command(state, 0.0, 0.0, True, reasons + ["PID bozuk deger verdi"])
         self.bozuk_yol.komut(steering)
+        if self.park_plan is not None:
+            self.park_plan.komut(steering)
         return Command(state, decision.speed, float(steering), True, reasons)
+
+    # ---- planli park (PARK_PLANLI) ------------------------------------------
+    def _park_plan_aktif(self) -> bool:
+        return self.park_plan is not None and self.park_plan.aktif
+
+    def _park_kayiyor(self) -> bool:
+        """Planli parkta S (saga kayma) henuz bitmedi mi."""
+        return self._park_plan_aktif() and self.park_plan.durum == "saga_geciliyor"
+
+    def _park_baslat(self, t: float) -> None:
+        """Sevval'in planli yol hesabini park icin kullanir: saga kay, sonra cepte duz git.
+        Geri donus yok (donus_mesafe_m cok uzak); parki durum makinesi bitirir (kutu/PARK_MAX_M)."""
+        # Bozuk yol gecisinin butun ayarlari aynen alinir (dingil, aci kazanci, ileride eklenecek
+        # yol olcumu duzeltmesi vb.): Sevval'in sinifinda yapilan duzeltme parka da gecer.
+        plan = BozukYolGecisi()
+        plan.p.update(self.bozuk_yol.p)
+        plan.p.update({
+            "enabled": True,
+            "kayma_m": float(self.fsm.p["PARK_SHIFT_M"]),
+            "gecis_mesafe_m": float(self.p.get("PARK_GECIS_M", 2.2)),
+            "donus_mesafe_m": 1000.0,           # geri donus yok
+            "sag_serit_sart": False,
+            "tabela_tetik": False,
+            "max_sure_s": 60.0,
+        })
+        if self.odom is not None:
+            plan.on_odom(self.odom[0], self.odom[1])
+        plan.on_road_damage(t, True)            # tetik: park baslasin
+        plan.adim(t, True, True)
+        self.park_plan = plan

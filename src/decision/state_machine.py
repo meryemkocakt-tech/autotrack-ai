@@ -129,6 +129,7 @@ PARAMS = {
     "PARK_SHIFT_M": 0.52,        # serit ortasindan cep ortasina (pistte olculecek)
     "PARK_STOP_M": 0.55,         # LiDAR'dan kutuya; 0,86 m/s'de onay + fren ~26 cm (30 Kasim)
     "PARK_MAX_M": 2.5,
+    "PARK_SERT_DUR_M": 0.45,     # planli parkta S bitmeden de bundan yakin kutuda dur
 
     # FR-24: yol calismasi levhasi (koni yok, levha var; 26 Kasim ekip karari). ENABLE_DAMAGE_AVOID
     # aciksa bozuk yol gibi sag seride gecilir, kapaliysa ROAD_WORK_HOLD sn yavas gidilir.
@@ -190,6 +191,9 @@ class Inputs:
     right_lane: bool = False               # kamera sagda 3. seridi goruyor mu (Esma, lane_node)
     remote_stop: Optional[str] = None      # Driver Station durdurdu mu; doluysa sebep yazisi
     detections: List[Detection] = field(default_factory=list)
+    # Planli parkta arac hala saga S ciziyor mu (decision_core). True iken kutu/PARK_MAX_M parki
+    # bitirmez (yarim S'de durup capraz kalmasin); sadece PARK_SERT_DUR_M'den yakin kutu durdurur.
+    park_kayiyor: bool = False
 
 
 @dataclass
@@ -594,6 +598,13 @@ class DecisionFSM:
                 self.park_close_since = t
         else:
             self.park_close_since = None
+        if inp.park_kayiyor:
+            # 3 Aralik: 2 Aralik kayitlarinda kutu parkin 1,5-2,0 m'sinde gorulmus; planli S 2,2 m
+            # surer. S bitmeden durursa arac capraz kalir: sadece cok yakin kutu durdurur.
+            if d is not None and d < p["PARK_SERT_DUR_M"]:
+                self.parked = True
+                self.park_phase = None
+            return self.park_phase if not self.parked else None
         if ((self.park_close_since is not None and t - self.park_close_since >= p["OBST_CONFIRM_S"])
                 or (d is not None and d <= 0.0) or self.park_dist >= p["PARK_MAX_M"]):
             self.parked = True
