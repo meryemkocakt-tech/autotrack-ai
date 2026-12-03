@@ -3,7 +3,7 @@
 Platform: OpenZeka MARC autonomous vehicle kit (F1TENTH-based software stack).
 Maintainer: Meryem Esma Eröz (WP1 – Hardware & Vehicle Control)
 Last verified: 14 October 2026 (first successful joystick drive, M1)
-Last updated: 26 November 2026 (LiDAR–bumper measured; settings validated on track 3/3 laps; restart/reboot procedure; overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
+Last updated: 3 December 2026 (speed calibration measured, motor start limit, IMU topic; earlier: LiDAR–bumper measured; settings validated on track 3/3 laps; restart/reboot procedure; overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
 
 ---
 
@@ -182,6 +182,37 @@ The VESC only appears after the **drive battery (DXF)** is connected. Because of
 | `port` | `/dev/sensors/vesc` | |
 
 Verified on 14 Oct: forward/reverse direction, steering direction and steering center are all correct with these values.
+
+### Speed calibration (FR-02, measured 2 Dec 2026)
+
+Method: car on the floor, 1 m run-up, then a 2 m measured stretch timed with a phone; command sent with `ros2 topic pub -r 20 /drive ...` while **RB** was held (without RB the `/teleop` zeros alternate with the command on `/ackermann_cmd` and the motor stutters). 3S at 12.6 V.
+
+| Command (m/s) | `/commands/motor/speed` (erpm) | 2 m time | Real speed (m/s) |
+|---|---|---|---|
+| 0.20 | 923 | 4.98 s, 4.84 s | 0.40–0.41 |
+| 0.25 | 1154 | 4.57 s | 0.44 |
+| 0.30 | 1384 | 2.81 s | 0.71 |
+
+With the gain set to **1945** (the value that makes 0.30 command = 0.30 m/s), wheels lifted:
+
+| Command | erpm | Wheels |
+|---|---|---|
+| 0.30 | 583 | do not turn |
+| 0.40 | 778 | do not turn |
+| 0.45 | 875 | do not turn |
+| 0.50 | 972 | turn |
+
+Findings:
+- The ROS conversion is correct (`erpm = 4614 × command`, offset 0). The kit's default gain is simply not this car's: at 0.30 the car is 2.4× faster than commanded.
+- **The motor does not start below ≈ 900 erpm**, whatever the gain. The slowest real speed is ≈ 0.4 m/s. Speed does not scale linearly near this limit (0.20 and 0.25 differ by 0.04 m/s, 0.25 → 0.30 jumps by 0.27 m/s); this explains the "0.2 and 0.3 drive the same" observation of 30 Nov.
+- **Decision: the gain stays at 4614.** With 1945 every decision speed (0.20–0.30) would be below the start limit and the car would not move; re-tuning all speeds, PID and the manoeuvre distances is not possible before the presentation. Speed commands are therefore in "kit units", not m/s; the table above converts them.
+- Minimum commands raised from 0.20 to **0.25** (923 → 1154 erpm, 28 % margin) so the motor also starts on a low battery, on the ramp or on the road-work patches: `curve_min_speed` (speed limiter, Esma) and `SPEED_SLOW`, `SPEED_PARK`, `MOTOR_MIN_SPEED` (decision, Meryem Nur).
+- `REAL_SPEED_MPS` / `yedek_hiz_mps` (0.86) is higher than the measured speeds; left unchanged before the presentation because the manoeuvre distances were tuned with it.
+- Backups made on the Jetson before the test: `~/vesc_yedek_2aralik.yaml`, `~/vesc_install_yedek_2aralik.yaml`. Both `vesc.yaml` copies (src and install) are read; bringup uses the install copy.
+
+### IMU (FR-04 bridge)
+
+ZED 2 IMU on `/zed2/zed_node/imu/data` (`sensor_msgs/Imu`, orientation fused). The camera is mounted pitched ≈ 2.9° (`Rotation: {0, -2.865, 0}` in the ZED log); `kopru.py` zeroes the pitch at startup, so start the car on flat ground. Pitch for checking: `ros2 topic echo /autotrack/kopru_egim` (degrees, + = nose up). The VESC IMU (`/sensors/imu`) is not used.
 
 ### `f1tenth_stack/config/joy_teleop.yaml`
 
@@ -382,6 +413,9 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 | `bash: ... command not found` lines | Previous output pasted into the terminal | Paste only commands |
 | `sudo` in PowerShell says "Sudo is disabled" | Command typed in Windows, not on the Jetson | Run it in the `nvidia@ubuntu` window; do not enable Windows sudo |
 | `git merge` on the Jetson does nothing / "Please tell me who you are" | No git identity on the Jetson | `git -c user.name="jetson" -c user.email="jetson@autotrack.local" merge --no-edit <branch>`; always check `git log --oneline -1` afterwards |
+| Motor gets 0 and the command in turns, wheels run ~3 s then stop (2 Dec) | Manual test published to `/ackermann_cmd` while `/teleop` (RB released) also publishes 0 | Publish to `/drive` and hold RB; `pkill -f "ros2 topic pub"` after tests |
+| Decision in DRIVE, `/drive_raw` 0.30, motor 0 (2 Dec evening, after 3 bringup restarts) | RB not held while reading, and/or ROS discovery broken by repeated restarts | Hold RB while checking; if still 0: `sudo reboot` and full startup checklist |
+| `git checkout` on the Jetson says "Aborting" | Uncommitted change in `configs/autotrack.yaml` (live tuning) | `git diff` first; keep it with `git stash push -m "<note>" <file>`, never `git checkout -- .` or `git clean` |
 | Charger `SHORT ERR` | Lead, plug or charger | See §2 Charging |
 
 ---
