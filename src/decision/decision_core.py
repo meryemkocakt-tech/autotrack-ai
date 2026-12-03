@@ -370,6 +370,7 @@ class DecisionCore:
             road_damage=damage,
             right_lane=right,
             detections=dets,
+            park_kayiyor=self._park_kayiyor(),
         ))
         self.start_pressed = False
         reasons = decision.reasons + extra
@@ -477,6 +478,10 @@ class DecisionCore:
     # ---- planli park (PARK_PLANLI) ------------------------------------------
     def _park_plan_aktif(self) -> bool:
         return self.park_plan is not None and self.park_plan.aktif
+
+    def _park_kayiyor(self) -> bool:
+        """Planli parkta S (saga kayma) henuz bitmedi mi."""
+        return self._park_plan_aktif() and self.park_plan.durum == "saga_geciliyor"
 
     def _park_baslat(self, t: float) -> None:
         """Sevval'in planli yol hesabini park icin kullanir: saga kay, sonra cepte duz git.

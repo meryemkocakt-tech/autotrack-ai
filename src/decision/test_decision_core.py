@@ -560,3 +560,31 @@ class TestPlanliPark(unittest.TestCase):
 class TestVirajKapaliSure(unittest.TestCase):
     def test_varsayilan_15_sn(self):
         self.assertEqual(DecisionCore(FakePID()).p["VIRAJ_KAPALI_BOZUK_S"], 1.5)
+
+
+class TestPlanliParkKutu(unittest.TestCase):
+    """2 Aralik: kutu parkin 1,5-2,0 m'sinde goruluyor; planli S 2,2 m. S bitmeden durmasin."""
+
+    def _fsm_kay(self):
+        fsm = DecisionFSM(dict(OBST_CONFIRM_S=0.0, PARK_STOP_M=1.00))
+        fsm.started = True
+        fsm.park_phase, fsm.park_dist = "kay", 1.5
+        return fsm
+
+    def _guncelle(self, fsm, d, kayiyor):
+        from state_machine import Inputs
+        return fsm._park_update(Inputs(t=10.0, line_count=2, obstacle_m=d, park_kayiyor=kayiyor))
+
+    def test_s_bitmeden_kutu_1m_durdurmaz(self):
+        fsm = self._fsm_kay()
+        self.assertEqual(self._guncelle(fsm, 0.9, True), "kay")
+
+    def test_s_bitmeden_cok_yakin_kutu_durdurur(self):
+        fsm = self._fsm_kay()
+        self.assertIsNone(self._guncelle(fsm, 0.4, True))
+        self.assertTrue(fsm.parked)
+
+    def test_eski_yontemde_kutu_1m_durdurur(self):
+        fsm = self._fsm_kay()
+        self._guncelle(fsm, 0.9, False)
+        self.assertIsNone(self._guncelle(fsm, 0.9, False))
