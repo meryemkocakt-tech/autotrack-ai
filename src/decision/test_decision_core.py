@@ -588,3 +588,45 @@ class TestPlanliParkKutu(unittest.TestCase):
         fsm = self._fsm_kay()
         self._guncelle(fsm, 0.9, False)
         self.assertIsNone(self._guncelle(fsm, 0.9, False))
+
+
+class TestPlanliParkZed(unittest.TestCase):
+    """3 Aralik pist olcumu: sola komutun ~1,4 kati, saga ~1,13 kati donuyor, gercek hiz ~0,72,
+    odometri 0,864. ZED konumu verilince planli park yine cebin ortasina duz girmeli."""
+
+    def _surus(self, zed):
+        import math
+        core = started_core(PARK_PLANLI=True, PARK_GECIS_M=1.8, VIRAJ_GAIN=0.0)
+        if "zed_konum" not in core.bozuk_yol.p:
+            self.skipTest("ZED olcumu (#64) bu dalda yok")
+        asil = core.fsm.update
+        bas = {"t": None}
+
+        def park_karari(inp):
+            d = asil(inp)
+            d.state, d.speed = "PARK", 0.25
+            if bas["t"] is None:
+                bas["t"] = inp.t
+                d.lane_cmd = "park"
+            return d
+        core.fsm.update = park_karari
+        x = y = psi = 0.0                   # gercek: y + = sag, psi + = saga donuk
+        t, dir_, v, L = 0.0, 0.0, 0.72, 0.33
+        while t < 6.0:
+            t += 0.05
+            gercek = dir_ * (1.4 if dir_ > 0 else 1.13)          # sol fazla kiriliyor
+            gercek = max(-0.30, min(0.43, gercek))
+            psi += v * 0.05 / L * math.tan(-gercek)
+            x += v * 0.05 * math.cos(psi)
+            y += v * 0.05 * math.sin(psi)
+            if zed:
+                core.on_pose(t, x, -y, -psi)                    # ROS: y sola, yaw sola +
+            all_sensors(core, t, lateral=0.0, lines=0)
+            core.on_odom(t, 0.864)
+            dir_ = core.step(t).steering
+        return y, psi
+
+    def test_zed_ile_cebin_ortasina_duz(self):
+        y, psi = self._surus(True)
+        self.assertAlmostEqual(y, 0.52, delta=0.06)
+        self.assertLess(abs(psi), 0.06)

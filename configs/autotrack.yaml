@@ -144,17 +144,17 @@ decision_core:
   # 1 Aralik pist (Meryem Nur): keskin virajda aci agirligi artar, duzde HEADING_GAIN gecerli.
   # 0,6 / 0,20 / 0,35 viraj cikisinda zikzak yapti; 0,45 / 0,25 / 0,40 + suzgecle iki viraj gecti.
   VIRAJ_GAIN: 0.45         # virajda aci agirligi (0 = kapali)
-  VIRAJ_ACI_BAS: 0.25      # rad: ortalama aci bunu gecince kazanc artmaya baslar
-  VIRAJ_ACI_TAM: 0.40      # rad: bu acida kazanc VIRAJ_GAIN olur
+  VIRAJ_ACI_BAS: 0.20      # rad: ortalama aci bunu gecince kazanc artmaya baslar (3 Aralik: 0,25 -> 0,20, ilk virajda direksiyon gec kaliyordu)
+  VIRAJ_ACI_TAM: 0.35      # rad: bu acida kazanc VIRAJ_GAIN olur (3 Aralik: 0,40 -> 0,35)
   VIRAJ_SUZGEC: 0.25       # aci ortalamasi (20 Hz'de ~0,3 sn); 1 = suzgec yok
   PARK_HEADING_GAIN: 0.0   # 2 Aralik: parkta cebe kayinca aci agirligi (0 = kapali). Pistte 0.5-0.6 denenecek
                           # viraj (2. viraj) 23-34 cm sapiyor/cikiyor, 0.3 ile 10 cm. Isaret kusbakisi
                           # takipcide dogrulandi (sag viraj karelerinde aci +). 26 Kasim pist: 0.3 ile
                           # zikzak, 0.15 ile iki viraj zikzaksiz. Sorun olursa 0 yap.
   # 3 Aralik: park cizgisiz, planli yolla (saga S, burun duz, cepte duz). false = eski yontem.
-  # Hiz (3 m bant) ve donus cemberi olculup bozuk yol gecisi duzeltilince acilacak.
-  PARK_PLANLI: false
-  PARK_GECIS_M: 2.2        # saga kayma bu kadar yolda biter (bozuk yol gecisiyle ayni)
+  # 3 Aralik aksam: ZED konumuyla (Sevval #64) olcerek yapiliyor; sorun olursa false.
+  PARK_PLANLI: true
+  PARK_GECIS_M: 1.8        # saga kayma bu kadar yolda biter (ZED ile gercek metre, bozuk yol gecisiyle ayni)
   # 3 Aralik: bozuk yol gecisi bitince ilk viraj hemen basliyor; viraj eki 1,5 sn kapaliyken
   # 10 gecisin 6'sinda arac ilk virajdan cikti. Eski davranis icin 1.5 yap.
   VIRAJ_KAPALI_BOZUK_S: 0.3
