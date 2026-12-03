@@ -505,3 +505,58 @@ class TestParkAci(unittest.TestCase):
 
     def test_acikken_sola_daha_guclu(self):
         self.assertAlmostEqual(self._park_adimi(0.6), 0.30)   # -(0.6 x -0.5)
+
+
+class TestPlanliPark(unittest.TestCase):
+    """3 Aralik: parkta cizgiler kaybolunca direksiyon 0 kaliyor, arac capraz gidiyordu.
+    PARK_PLANLI: saga S cizerek kay, burnu duzelt, cepte duz git (cizgi gerekmez)."""
+
+    def _surus(self, planli, adim=0.05, sure=6.0, dingil=0.35, hiz=0.86):
+        import math
+        core = started_core(PARK_PLANLI=planli, VIRAJ_GAIN=0.0)
+        asil = core.fsm.update
+        bas = {"t": None}
+
+        def park_karari(inp):
+            d = asil(inp)
+            d.state, d.speed = "PARK", 0.25
+            if bas["t"] is None:
+                bas["t"] = inp.t
+                d.lane_cmd = "park"
+            return d
+        core.fsm.update = park_karari
+        y = psi = 0.0                       # gercek konum: + y = sag, + psi = saga donuk
+        t, dir_, sebepler = 0.0, 0.0, []
+        while t < sure:
+            t += adim
+            psi += hiz * adim / dingil * math.tan(-dir_)
+            y += hiz * adim * math.sin(psi)
+            all_sensors(core, t, lateral=0.0, lines=0)       # cepte cizgi yok
+            core.on_odom(t, hiz)
+            c = core.step(t)
+            dir_ = c.steering
+            sebepler += c.reasons
+        return y, psi, sebepler
+
+    def test_kapaliyken_eski_yontem(self):
+        y, psi, sebepler = self._surus(False)
+        self.assertFalse(any("planli park" in s for s in sebepler))
+
+    def test_acikken_saga_kayar_ve_duz_kalir(self):
+        y, psi, sebepler = self._surus(True)
+        self.assertTrue(any("planli park" in s for s in sebepler))
+        self.assertAlmostEqual(y, 0.52, delta=0.08)      # cebin ortasi
+        self.assertLess(abs(psi), 0.08)                  # burun duz
+
+    def test_park_bitince_plan_birakilir(self):
+        core = started_core(PARK_PLANLI=True)
+        core._park_baslat(0.05)
+        self.assertTrue(core._park_plan_aktif())
+        all_sensors(core, 0.1)
+        core.step(0.1)                                   # durum PARK degil (DRIVE)
+        self.assertIsNone(core.park_plan)
+
+
+class TestVirajKapaliSure(unittest.TestCase):
+    def test_varsayilan_15_sn(self):
+        self.assertEqual(DecisionCore(FakePID()).p["VIRAJ_KAPALI_BOZUK_S"], 1.5)
