@@ -118,6 +118,10 @@ class DecisionNode(Node):
                                  lambda m: self.core.on_odom(self._now(), m.twist.twist.linear.x),
                                  qos_profile_sensor_data)
 
+        # ZED gorsel odometri: bozuk yol gecisi konumunu olcer (3 Aralik)
+        self.create_subscription(Odometry, topics.get("zed_odom", "/zed2/zed_node/odom"),
+                                 self._zed_cb, qos_profile_sensor_data)
+
         self.drive_pub = self.create_publisher(AckermannDriveStamped, topics["drive_raw"], 10)
         self.state_pub = self.create_publisher(String, topics["state"], 10)
         self.reason_pub = self.create_publisher(String, topics["reasons"], 10)
@@ -155,6 +159,11 @@ class DecisionNode(Node):
             self.get_logger().info("PID guncellendi: Kp=%.3f Ki=%.3f Kd=%.3f" % (
                 self.core.pid.Kp, self.core.pid.Ki, self.core.pid.Kd))
         return SetParametersResult(successful=True)
+
+    def _zed_cb(self, m):
+        p, q = m.pose.pose.position, m.pose.pose.orientation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        self.core.on_pose(self._now(), p.x, p.y, yaw)
 
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds * 1e-9

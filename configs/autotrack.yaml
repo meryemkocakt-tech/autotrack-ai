@@ -13,6 +13,7 @@ topics:
   lidar: /scan
   joy: /joy
   odom: /odom
+  zed_odom: /zed2/zed_node/odom   # ZED gorsel odometri (bozuk yol gecisi konumu olcer)
   lane_error: /lane_error
   obstacle: /autotrack/obstacle
   detections: /autotrack/detections
@@ -209,10 +210,15 @@ lane_offset:
 bozuk_yol_gecisi:
   enabled: true
   kayma_m: 0.52
-  gecis_mesafe_m: 2.2      # saga kayma bu kadar yolda biter (0,34 rad direksiyonla en az ~1,6 m)
-  donus_mesafe_m: 2.6      # ~1,2 m onde gorulur + 0,44 bozuk bolge + 0,56 arac boyu
-  donus_gecis_mesafe_m: 2.2  # sola donus bu kadar yolda biter
-  oturma_max_m: 0.1        # donusten sonra serit kodu 2 cizgiyi ortada gormezse en fazla bu kadar duz git
+  # 3 Aralik: yol artik ZED konum olcumuyle sayiliyor (zed_konum). Eski 2,2 / 2,6 / 2,2 m
+  # degerleri komuttan tahminle ayarlanmisti; bag'deki ZED olcumune gore arac gercekte bu
+  # mesafelerin ~0,8'ini gidiyor ve ~1,7 kat fazla donuyordu. Olcumle gercek mesafeler:
+  gecis_mesafe_m: 1.8      # saga kayma bu kadar yolda biter (0,52 m icin en az ~1,7 m: 0,34 rad siniri)
+  donus_mesafe_m: 2.2      # gorulduktan sonra bu kadar gidince sola donuse basla
+  donus_gecis_mesafe_m: 1.8  # sola donus bu kadar yolda biter
+  oturma_max_m: 0.5        # donusten sonra arac duzelmeden bitmesin (0,1 idi)
+  zed_konum: true          # konumu ZED'in gorsel odometrisinden olc; gelmezse eski tahmin
+  sonra_yavas_s: 1.5       # gecisten sonra bu kadar sn SPEED_SLOW (ilk virajda seritten cikiyordu)
   sag_serit_sart: true     # kamera sagda serit gormeden gecme (26 Kasim duvar olayi)
   yedek_hiz_mps: 0.86      # odometri yoksa yol bu hizla tahmin edilir (26-30 Kasim olcumu)
   tabela_tetik: true      # yol calismasi levhasiyla da basla (esik pistte ayarlanmali)

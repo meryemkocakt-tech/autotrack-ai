@@ -30,6 +30,18 @@ Fizik siniri: direksiyon en fazla ~0,34 rad, yama ~1,2 m onde gorulur. Simulasyo
 (Esma'nin PID'i, 0,86 m/s, 0,1 sn gecikme) arac yamanin basinda ~0,58 m saga kaymis,
 en fazla 0,76 m'ye cikiyor (cebin dis cizgisi ~0,96 m); direksiyon %20 az donerse 0,44 m.
 
+3 Aralik: KAMERANIN KONUM OLCUMU (ZED gorsel odometri)
+-------------------------------------------------------
+3 Aralik bag'inde (14:13) ZED'in kendi konum olcumuyle iki gecis olculdu: plan 0,52 m
+kayma / ~21 derece isterken arac 0,8-0,9 m saga gitti, ~37 derece dondu (cebin dis
+cizgisinin ustu); hiz 0,86 varsayilirken gercekte 0,4-0,7 m/s. Yavas giden turda donus
+"bitti" sayildiginda arac hala 0,9 m sagdaydi ve seritten cikti. Yani komuttan tahmin
+gercegi tutmuyor. zed_konum acikken (varsayilan) gecis basinda ZED konumu kaydedilir;
+s (gidilen yol), y (yanal) ve psi (aci) her adimda bu konuma gore OLCULUR. ZED konumu
+gelmezse (pose_timeout_s) eski tahmine dusulur, gelince yine olcume gecilir.
+Gecis bitince sonra_yavas_s kadar arac yavas kalir (decision_core SPEED_SLOW'a ceker):
+3 Aralik'ta seritten cikislarin hepsi gecisten hemen sonraki ilk virajdaydi.
+
 Tetik: (a) kamera bozuk yol (road_damage) VE sagda serit (right_lane), ya da
 (b) istege bagli: yol calismasi levhasi (tabela_tetik, varsayilan kapali; esik pistte
 ayarlanmali, 30 Kasim kayitlarinda levha gecis aninda gorulmemisti).
@@ -60,6 +72,9 @@ DEFAULTS = {
     "bozuk_timeout_s": 0.5,
     "yedek_hiz_mps": 0.86,       # odometri yoksa (26-30 Kasim: 0,2-0,3 komutunda 0,86 m/s)
     "odom_timeout_s": 0.5,
+    "zed_konum": True,           # ZED konum olcumu varsa tahmin yerine onu kullan (3 Aralik)
+    "pose_timeout_s": 0.5,       # ZED konumu bu kadar sn gelmezse tahmine dus
+    "sonra_yavas_s": 1.5,        # gecis bittikten sonra bu kadar sn yavas git (0 = kapali)
     "max_sure_s": 12.0,          # gecis bundan uzun surerse yine birak
     "bekleme_mesafe_m": 3.0,     # bittikten sonra bu kadar yol yeniden baslamaz
     "durus_iptal_s": 5.0,        # gecis sirasinda bu kadar sn durursa iptal
@@ -68,7 +83,8 @@ DEFAULTS = {
     "tabela_min_skor": 0.70,
     "tabela_min_yukseklik_px": 30.0,  # levha kutusu bu kadar buyukse yeterince yakin (pistte ayarla)
 }
-_BOOL = ("enabled", "sag_serit_sart", "tabela_tetik")
+_BOOL = ("enabled", "sag_serit_sart", "tabela_tetik", "zed_konum")
+_SIFIR_OLUR = ("aci_olcum_agirligi", "sonra_yavas_s")
 _STR = ("tabela_sinif",)
 
 BEKLIYOR, SAGA_GECIS, YAN_SERITTE, DONUS, OTURMA = (
@@ -100,6 +116,8 @@ class BozukYolGecisi:
                 self.p[k] = bool(v)
             elif k in _STR:
                 self.p[k] = str(v)
+            elif k in _SIFIR_OLUR and _ok(v) and v >= 0:
+                self.p[k] = float(v)
             elif not _ok(v) or v <= 0:
                 raise ValueError("gecersiz ayar: bozuk_yol_gecisi.%s = %r" % (k, v))
             else:
@@ -109,6 +127,8 @@ class BozukYolGecisi:
         self.tabela_son = None   # levhanin yeterince yakin en son goruldugu an
         self.odom = None         # (t, hiz)
         self.serit = None        # (t, yanal, cizgi sayisi)
+        self.poz = None          # (t, x, y, yaw) ZED odom cercevesinde
+        self.yavas_bitis = -1.0
         self.reset()
 
     def reset(self):
@@ -124,6 +144,9 @@ class BozukYolGecisi:
         self.bekleme = getattr(self, "bekleme", 0.0)
         self.t_son = None
         self.t_hareket = None
+        self.poz0 = None         # gecis basindaki ZED konumu (x, y, yaw)
+        self.poz_son = None      # yol icin son kullanilan ZED konumu (x, y)
+        self.olcum = False       # bu adimda konum olcumden mi geldi (telemetri/test)
 
     # ---- kanallar -----------------------------------------------------------
     def on_road_damage(self, t, var):
@@ -136,6 +159,11 @@ class BozukYolGecisi:
     def on_odom(self, t, hiz):
         if _ok(hiz):
             self.odom = (t, abs(float(hiz)))
+
+    def on_pose(self, t, x, y, yaw):
+        """ZED gorsel odometri: odom cercevesinde konum (m) ve aci (rad, + = sola, ROS)."""
+        if _ok(x) and _ok(y) and _ok(yaw):
+            self.poz = (t, float(x), float(y), float(yaw))
 
     def on_lane(self, t, yanal, cizgi, aci=None):
         if _ok(yanal) and _ok(cizgi):
@@ -164,6 +192,28 @@ class BozukYolGecisi:
         if self.odom is not None and t - self.odom[0] <= self.p["odom_timeout_s"]:
             return self.odom[1]
         return self.p["yedek_hiz_mps"]
+
+    def _poz_taze(self, t):
+        return (self.p["zed_konum"] and self.poz is not None
+                and t - self.poz[0] <= self.p["pose_timeout_s"])
+
+    def yavas_kal(self, t):
+        """Gecis yeni bittiyse True: karar motoru hizi SPEED_SLOW'a ceker."""
+        return (not self.aktif) and t < self.yavas_bitis
+
+    def _olc(self, t):
+        """ZED konumundan s, y, psi. Olcum yoksa False (tahmin kullanilir)."""
+        if self.poz0 is None or not self._poz_taze(t):
+            return False
+        _, x, y, yaw = self.poz
+        x0, y0, h0 = self.poz0
+        if self.poz_son is not None:
+            self.s += math.hypot(x - self.poz_son[0], y - self.poz_son[1])
+        self.poz_son = (x, y)
+        dx, dy = x - x0, y - y0
+        self.y = dx * math.sin(h0) - dy * math.cos(h0)          # + = sag
+        self.psi = -math.atan2(math.sin(yaw - h0), math.cos(yaw - h0))   # + = saga donuk
+        return True
 
     def _tetik_var(self, t):
         bozuk = (self.bozuk is not None and self.bozuk[1]
@@ -236,14 +286,21 @@ class BozukYolGecisi:
             self.reset()
             self.durum, self.tetik, self.t_bas, self.t_hareket, self.t_son = (
                 SAGA_GECIS, tetik, t, t, t)
+            if self._poz_taze(t):
+                self.poz0 = self.poz[1:]
+                self.poz_son = self.poz[1:3]
             return "%s: yan seride geciliyor; 0.0 m" % tetik
 
         if self.t_hareket is None or t - self.t_hareket > p["durus_iptal_s"]:
             self.reset()
             return None
 
-        # konum tahmini: bir onceki adimin direksiyonuyla ds kadar git (bisiklet modeli)
-        if ds > 0.0:
+        # konum: ZED olcumu varsa o; yoksa bir onceki adimin direksiyonuyla ds kadar git
+        # (bisiklet modeli). Olcum arada kesilirse tahmin olcumun son degerinden devam eder.
+        self.olcum = self._olc(t)
+        if not self.olcum and self.poz_son is not None:
+            self.poz_son = None          # olcum donunce yol farki kesintiyi saymasin
+        if not self.olcum and ds > 0.0:
             self.psi += ds / p["dingil_m"] * math.tan(-self.son_dir)
             self.y += ds * math.sin(self.psi)
             self.s += ds
@@ -251,7 +308,7 @@ class BozukYolGecisi:
         # donuste/oturmada aci tahminini olculen aciya cek (+ aci = arac sola bakiyor, psi + = sag)
         w = min(1.0, max(0.0, float(p["aci_olcum_agirligi"])))
         sa = getattr(self, "serit_aci", None)
-        if (w > 0.0 and self.durum in (DONUS, OTURMA) and sa is not None
+        if (w > 0.0 and not self.olcum and self.durum in (DONUS, OTURMA) and sa is not None
                 and sa[2] >= 2 and t - sa[0] <= 0.3):
             self.psi += w * (-sa[1] - self.psi)
 
@@ -269,6 +326,7 @@ class BozukYolGecisi:
                     or t - self.t_bas >= p["max_sure_s"]):
                 self.durum = BEKLIYOR
                 self.bekleme = p["bekleme_mesafe_m"]
+                self.yavas_bitis = t + p["sonra_yavas_s"]
                 return None
             return "%s: seride oturuluyor; %.1f m" % (self.tetik, s)
         if t - self.t_bas >= p["max_sure_s"]:
