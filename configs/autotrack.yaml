@@ -58,7 +58,7 @@ speed_limiter:
   curve_enabled: true
   curve_steer_start: 0.12 # rad: bunun altinda hiz degismez
   curve_steer_full: 0.26  # rad: sag direksiyon siniri; burada hiz curve_min_speed
-  curve_min_speed: 0.20   # m/s
+  curve_min_speed: 0.25   # m/s (3 Aralik: 0,20 = 923 erpm, motorun kalkis sinirinda; 0,25 = 0,44 m/s olculdu)   # m/s
   curve_accel: 0.30       # m/s^2: viraj cikisinda hizlanma
 
 # ---------------------------------------------------------------------------
