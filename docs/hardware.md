@@ -3,7 +3,7 @@
 Platform: OpenZeka MARC autonomous vehicle kit (F1TENTH-based software stack).
 Maintainer: Meryem Esma Eröz (WP1 – Hardware & Vehicle Control)
 Last verified: 14 October 2026 (first successful joystick drive, M1)
-Last updated: 3 December 2026 (speed calibration measured, motor start limit, IMU topic; earlier: LiDAR–bumper measured; settings validated on track 3/3 laps; restart/reboot procedure; overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
+Last updated: 3 December 2026 evening (turning circle measured, front-wheel play, speed depends on battery, /odom confirmed constant, new troubleshooting rows; earlier on 3 Dec: speed calibration measured, motor start limit, IMU topic; earlier: LiDAR–bumper measured; settings validated on track 3/3 laps; restart/reboot procedure; overtaking geometry, lane width settings; measured vehicle dimensions; proven startup checklist; LiDAR/VESC/ROS-daemon startup failures; corrected turning radius; track rebuilt)
 
 ---
 
@@ -208,6 +208,7 @@ Findings:
 - **Decision: the gain stays at 4614.** With 1945 every decision speed (0.20–0.30) would be below the start limit and the car would not move; re-tuning all speeds, PID and the manoeuvre distances is not possible before the presentation. Speed commands are therefore in "kit units", not m/s; the table above converts them.
 - Minimum commands raised from 0.20 to **0.25** (923 → 1154 erpm, 28 % margin) so the motor also starts on a low battery, on the ramp or on the road-work patches: `curve_min_speed` (speed limiter, Esma) and `SPEED_SLOW`, `SPEED_PARK`, `MOTOR_MIN_SPEED` (decision, Meryem Nur).
 - `REAL_SPEED_MPS` / `yedek_hiz_mps` (0.86) is higher than the measured speeds; left unchanged before the presentation because the manoeuvre distances were tuned with it.
+- **3 Dec 2026, full batteries:** the same 0.25 command gave ≈ **0.72 m/s** (turning-circle test below, 2 directions agree: 0.72 and 0.72 m/s), against 0.44 m/s on 2 Dec. The real speed follows the battery charge, not the command. In the 3 Dec telemetry `/odom` reads 0.86 for every command from 0.25 to 0.30 (runs 15:08, 15:16, 15:31). Together with the §8 `/odom` note this means the VESC speed loop does not hold the commanded speed at these erpm: the slow-down states (`SLOW_DOWN`, curve slow-down) change the command but not the real speed. To be confirmed: `/sensors/core` speed and duty at 0.25 / 0.30 / 0.40 with wheels lifted, and a timed 3 m run at 0.25 and 0.30.
 - Backups made on the Jetson before the test: `~/vesc_yedek_2aralik.yaml`, `~/vesc_install_yedek_2aralik.yaml`. Both `vesc.yaml` copies (src and install) are read; bringup uses the install copy.
 
 ### IMU (FR-04 bridge)
@@ -252,6 +253,21 @@ Radius = wheelbase / tan(angle) with the measured 0.35 m wheelbase (the earlier 
 The VESC log line `servo command value (0.94) above maximum limit (0.85), clipping` is this clipping (full left command); it is harmless.
 
 Sign convention: steering **positive = left**. Right turns are weaker, so curves must be designed for the right-hand limit.
+
+### Turning circle (FR-02, measured 3 Dec 2026 by Meryem Nur)
+
+Method: `ros2 topic pub -r 20 /drive ...` with constant steering, speed command 0.25, RB held, full batteries; diameter between two tape marks half a turn apart, half-turn timed.
+
+| Command | Diameter | Half turn | Real speed | Effective angle (L = 0.33 m) | Effective / commanded |
+|---|---|---|---|---|---|
+| +0.30 (left) | 148 cm | 3.22 s | 0.72 m/s | 0.42 rad | ≈ 1.40 |
+| −0.30 (right) | 188 cm | 4.11 s | 0.72 m/s | 0.34 rad | ≈ 1.13 |
+
+Effective angle = atan(L / R), R = diameter / 2. Findings:
+- The car turns **≈ 1.27× sharper to the left** than to the right for the same command. Curve 1 of the track turns right, the weak side.
+- **Front-wheel play:** the front wheels move noticeably by hand. In the straight test (steering 0) the car once went straight and once drifted left, then right. Small commands (≈ 0.1 rad, typical at curve entry) are partly absorbed by the play. → Tighten the steering linkage, then repeat ±0.3 (and ±0.2 if there is room, ≈ 3.5 m diameter).
+- Wheelbase measured as **0.33 m** on 3 Dec; the table above and the decision code use 0.35 m. To be re-measured (centre of front axle to centre of rear axle).
+- The right-hand effective angle at −0.30 (0.34 rad) is higher than the 0.26 rad clipping value in the table above; the earlier value was estimated from the turning radius before the wheelbase was measured. Re-check after the play is fixed.
 
 ### Test track geometry (rebuilt 12 Nov 2026)
 
@@ -416,6 +432,10 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 | Motor gets 0 and the command in turns, wheels run ~3 s then stop (2 Dec) | Manual test published to `/ackermann_cmd` while `/teleop` (RB released) also publishes 0 | Publish to `/drive` and hold RB; `pkill -f "ros2 topic pub"` after tests |
 | Decision in DRIVE, `/drive_raw` 0.30, motor 0 (2 Dec evening, after 3 bringup restarts) | RB not held while reading, and/or ROS discovery broken by repeated restarts | Hold RB while checking; if still 0: `sudo reboot` and full startup checklist |
 | `git checkout` on the Jetson says "Aborting" | Uncommitted change in `configs/autotrack.yaml` (live tuning) | `git diff` first; keep it with `git stash push -m "<note>" <file>`, never `git checkout -- .` or `git clean` |
+| CSV `odom_speed_mps` 0 in every row, telemetry warns "odometri yok" (3 Dec 13:46) | `vesc_to_odom` publishes `/odom` only after a servo command exists; joystick asleep at bringup or MODE light on (sticks swapped), so `/teleop` never sent one | Wake the joystick (press a button) **before** bringup, MODE light off; check `ros2 topic echo /odom` once before the run |
+| Decision in DRIVE for minutes, `speed_out` 0.30, `/odom` and lane values frozen, car does not move (3 Dec 15:56) | Command not reaching the motor; most likely RB not held for the whole run | Hold RB for the whole run; if `/odom` stays 0 while RB is held: `sudo reboot` |
+| Bringup stops by itself; in the evening the car no longer drives (3 Dec) | 3S battery empty (happened twice in one day) | Swap in a charged 3S; bring a charged spare on every track day |
+| Jetson drops off Wi-Fi when the phone moves away and does not reconnect (3 Dec) | Hotspot lost | Keep the phone next to the car and charging; switch the hotspot off and on |
 | Charger `SHORT ERR` | Lead, plug or charger | See §2 Charging |
 
 ---
@@ -436,7 +456,9 @@ The Jetson does not auto-start after `shutdown`; power must be removed and re-ap
 - [ ] AutoTrack restart breaks ROS discovery (23 Nov, see §7) → `stop_autotrack.sh` should stop nodes cleanly (SIGINT, wait) – scripts owner.
 - [ ] `SLOW_DOWN` speed 0.15 m/s is at the motor's stall limit (23 Nov: car stuck at 0.86 m from a box in one test, crept to 0.18 m in another); `STOP` only at 0.18 m from the LiDAR ≈ a few cm from the bumper → suggested ≥ 0.20 m/s and ≥ 0.40 m (decision owner).
 - [ ] Curve 2: with one line visible the lane code picks the wrong side (lateral −0.16, steering +0.23 left); 1/3 passes on 23 Nov, curve 1 3/3 (perception owner).
-- [ ] `/odom` is not a speed measurement at our speeds (24 Nov, from bag `2026-11-23_1849_test`, 61 k messages, 40 Hz, one publisher): it reads 0 at 0.15 m/s (car was moving) and a constant ≈ 0.864 m/s (≈ 3990 erpm) for every command from 0.20 to 0.30 m/s. The VESC cannot estimate low erpm (690–1380) sensorless; changing `speed_to_erpm_gain` would not fix it. Use it only as "motor turning yes/no"; candidate replacement: speed from ZED odometry (`/zed2/zed_node/odom`), to be checked on the car.
+- [ ] `/odom` is not a speed measurement at our speeds (24 Nov, from bag `2026-11-23_1849_test`, 61 k messages, 40 Hz, one publisher): it reads 0 at 0.15 m/s (car was moving) and a constant ≈ 0.864 m/s (≈ 3990 erpm) for every command from 0.20 to 0.30 m/s. The VESC cannot estimate low erpm (690–1380) sensorless; changing `speed_to_erpm_gain` would not fix it. Use it only as "motor turning yes/no"; candidate replacement: speed from ZED odometry (`/zed2/zed_node/odom`), to be checked on the car. **3 Dec update:** confirmed again in three runs (0.86 for commands 0.25–0.30, real speed ≈ 0.72 m/s with full batteries); `/sensors/core` speed reported 0.0 while the car was moving (to be verified). The road-work manoeuvre (PR #64) and the planned parking now use ZED visual odometry; the other decision distances still assume 0.86 m/s.
+- [ ] Front-wheel play in the steering linkage (3 Dec) → tighten, then repeat the turning circle (§5).
+- [ ] Wheelbase 0.33 m (3 Dec) vs 0.35 m in this file and in the decision code → re-measure.
 - [ ] Driver Station connects but drops every second over the hotspot (`ds_bridge` log clean).
 - [x] Kd default 0.1 in the YAML (PR #40, 24 Nov).
 - [ ] Update battery info in the SRS.
