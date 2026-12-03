@@ -338,3 +338,108 @@ class TestAciOlcumu(unittest.TestCase):
             g.on_lane(0.1, 0.0, 2, 0.6)                   # ama kamera 0,6 rad sola bakiyor diyor
             g.adim(0.1, True, True)
             self.assertEqual(g.hata(0.0, 0.1) > 0.1, beklenen_buyuk, w)
+
+
+class TestZedKonum(unittest.TestCase):
+    """3 Aralik bag'i (ZED olcumu): arac komuttan ~1,7 kat fazla donuyor ve odom 0,86
+    derken gercekte 0,4-0,7 m/s gidiyor. Komuttan tahminle arac 0,52 m yerine 0,8-0,9 m
+    saga gitti; yavas turda donus erken bitip seritten cikti. ZED konumu olcuyle plan
+    gercekte izlenmeli."""
+
+    def _sim(self, zed=True, servo=1.7, hiz=0.5, odom=0.86, poz_hz=15.0, x_son=7.0, ayar=None):
+        from autotrack_config import load_config
+        from pid_controller import PIDController
+        cfg = load_config()
+        pid = PIDController(**cfg["pid"])
+        a = dict(cfg["bozuk_yol_gecisi"], enabled=True, zed_konum=zed)
+        a.update(ayar or {})
+        g = BozukYolGecisi(a, cfg["lane_offset"])
+        x = y = yaw = 0.0            # yaw: ROS (+ = sola); y: + = sola (ROS)
+        t, gecmis, iz, son_poz = 0.0, [], [], -1.0
+        while x < x_son and t < 40.0:
+            g.on_odom(t, odom)
+            g.on_right_lane(t, True)
+            g.on_road_damage(t, x < 0.3)
+            if t - son_poz >= 1.0 / poz_hz - 1e-9:
+                c, sn = math.cos(0.4), math.sin(0.4)        # odom cercevesi baska yerde/yonde
+                g.on_pose(t, 3.0 + c * x - sn * y, -2.0 + sn * x + c * y, yaw + 0.4)
+                son_poz = t
+            sag = -y
+            g.on_lane(t, (0.64 - sag) if sag > 0.32 else -sag, 2)
+            g.adim(t, True, True)
+            e = g.hata(-sag, t)
+            st = max(-0.34, min(0.34, pid.compute(e, 2, t) + g.ileri_besleme()))
+            g.komut(st)
+            gecmis.append(st)
+            st_g = servo * gecmis[max(0, len(gecmis) - 1 - int(0.1 / DT))]
+            yaw += hiz / 0.35 * math.tan(st_g) * DT
+            x += hiz * math.cos(yaw) * DT
+            y += hiz * math.sin(yaw) * DT
+            t += DT
+            iz.append((x, -y, -yaw, g.durum))
+        return iz, g
+
+    def test_zed_ile_cebin_ortasina_gider_ve_doner(self):
+        """Direksiyon %0-100 fazla, hiz 0,4-0,86: hepsinde ayni yol (yaml ayarlariyla)."""
+        for servo, hiz in ((1.7, 0.7), (2.0, 0.65), (1.7, 0.4), (1.0, 0.86), (1.3, 0.5)):
+            iz, g = self._sim(zed=True, servo=servo, hiz=hiz)
+            msg = "servo %.1f hiz %.2f" % (servo, hiz)
+            self.assertLess(max(s for _, s, _, _ in iz), 0.52 + 0.1, "cebin disina tasiyor " + msg)
+            yama = [s for x, s, _, _ in iz if 1.2 <= x <= 2.2]
+            self.assertGreater(min(yama), 0.35, "yamanin yaninda yeterince sagda degil " + msg)
+            son = iz[-1]
+            self.assertLess(abs(son[1]), 0.15, "kendi seridine donmedi " + msg)
+            self.assertLess(abs(son[2]), 0.3, "seride yamuk kaldi " + msg)
+            self.assertEqual(g.durum, BEKLIYOR, msg)
+
+    def test_zed_konumu_kesilirse_tahminle_devam_eder(self):
+        from bozuk_yol_gecisi import SAGA_GECIS
+        g = yeni()
+        g.on_pose(0.0, 1.0, 1.0, 0.0)
+        g.on_odom(0.0, 0.86)
+        g.on_right_lane(0.0, True)
+        g.on_road_damage(0.0, True)
+        g.adim(0.0, True, True)
+        self.assertEqual(g.durum, SAGA_GECIS)
+        g.on_pose(0.1, 1.05, 1.0, 0.0)
+        g.adim(0.1, True, True)
+        self.assertTrue(g.olcum)
+        self.assertAlmostEqual(g.s, 0.05, places=6)
+        g.komut(0.0)
+        g.adim(0.8, True, True)                      # ZED 0,7 sn gelmedi: tahmin
+        self.assertFalse(g.olcum)
+        self.assertGreater(g.s, 0.05)
+
+    def test_saga_kayma_isareti(self):
+        """ZED: arac saga 0,3 m gitti ve 0,2 rad saga dondu -> y = +0,3, psi = +0,2."""
+        g = yeni()
+        g.on_pose(0.0, 0.0, 0.0, math.pi / 2)        # odom cercevesinde +y'ye bakiyor
+        g.on_odom(0.0, 0.86)
+        g.on_right_lane(0.0, True)
+        g.on_road_damage(0.0, True)
+        g.adim(0.0, True, True)
+        g.on_pose(0.1, 0.3, 1.0, math.pi / 2 - 0.2)  # ileri 1 m, saga (+x) 0,3 m
+        g.adim(0.1, True, True)
+        self.assertAlmostEqual(g.y, 0.3, places=6)
+        self.assertAlmostEqual(g.psi, 0.2, places=6)
+
+    def test_gecisten_sonra_yavas_kalir(self):
+        core = DecisionCore(_SabitPID(), DecisionFSM(), {"REQUIRE_OBSTACLE": False},
+                            bozuk_yol=BozukYolGecisi({"enabled": True}, {"width": 0.64}))
+        core.on_joy(0.0, False, True)
+        t, cmds = 0.0, []
+        while t < 14.0:
+            core.on_lane(t, 0.0, 0.0, 2)
+            core.on_obstacle(t, 10.0, True, True)
+            core.on_odom(t, 0.86)
+            core.on_right_lane(t, True)
+            core.on_road_damage(t, 0.3 <= t <= 0.4)
+            cmds.append((t, core.step(t)))
+            t = round(t + DT, 6)
+        bitis = max(tt for tt, c in cmds if c.state == AVOID_OBSTACLE)
+        hemen = [c for tt, c in cmds if bitis < tt <= bitis + 1.0]
+        sonra = [c for tt, c in cmds if tt > bitis + 2.0]
+        yavas = DecisionFSM().p["SPEED_SLOW"]
+        self.assertTrue(all(c.speed <= yavas + 1e-9 for c in hemen))
+        self.assertIn("bozuk yol sonrasi yavas", hemen[0].reasons)
+        self.assertGreater(max(c.speed for c in sonra), yavas)
