@@ -46,13 +46,14 @@ pid:
   hold_lost: 0.3          # s: serit bir anlik kaybolunca direksiyonu 0 yapma, son komutu tut
   d_jump: 0.10            # m: hata tek adimda bundan fazla atlarsa o adimin turevi 0
   d_tau: 0.10             # s: turev suzgeci (0 = kapali)
+  tek_cizgi_tut: 0.4      # 6 Aralik: tek cizgide ters yone donme (16:41 ve 17:11 tam turlar)
   d_max: 0.15             # rad: turev teriminin direksiyona en fazla katkisi
 
 # ---------------------------------------------------------------------------
 # Esma: hiz sinirlayici (src/control/speed_limiter_node.py)
 # ---------------------------------------------------------------------------
 speed_limiter:
-  max_speed: 0.6          # m/s
+  max_speed: 0.22         # m/s; 6 Aralik: 17:11 tam tur bu sinirla (virajlar)
   # Virajda yavaslama (FR-19, src/control/curve_speed.py). Canli ayar:
   #   ros2 param set /speed_limiter_node curve_min_speed 0.15
   curve_enabled: true
