@@ -123,7 +123,7 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | `bbox.center.x`, `bbox.center.y` | Kutunun merkezi, piksel (görüntü 896×512, ZED) |
 | `bbox.size_x`, `bbox.size_y` | Kutunun genişliği ve yüksekliği, piksel |
 
-**Sınıflar (stage3 modeli, Roboflow alfabetik sırası):**
+**Sınıflar (stage4 modeli, Roboflow alfabetik sırası):**
 
 | ID | Ad |
 |---|---|
@@ -134,17 +134,19 @@ Her tespitte (ROS 2 Foxy alan adlarıyla):
 | 4 | `sign_parking` |
 | 5 | `sign_pedestrian_crossing` |
 | 6 | `sign_road_work` |
-| 7 | `sign_speed_limit` |
-| 8 | `sign_stop` |
-| 9 | `sign_turn_left` |
-| 10 | `sign_turn_right` |
+| 7 | `sign_speed_20` |
+| 8 | `sign_speed_30` |
+| 9 | `sign_stop` |
+| 10 | `sign_turn_left` |
+| 11 | `sign_turn_right` |
 
+`sign_speed_limit` stage4'te kaldırıldı; yerine `sign_speed_20` ve `sign_speed_30` var.
 ID'ler yeni sınıf eklenince kayar; kod sınıfı her zaman **ada** göre kontrol etmeli.
 
 **Kurallar:**
 - Karar düğümü sınıfı **ada** göre kontrol eder, ID'ye göre değil.
 - Bir nesne ancak **3 kare üst üste** görülünce yayınlanır. Bu filtre **sadece tanıyıcıda** vardır; karar düğümünde ikinci bir filtre yoktur.
-- `sign_speed_limit` tek sınıftır; levhadaki sayı okunmaz.
+- Hız levhası iki sınıftır: `sign_speed_20` ve `sign_speed_30`. Karar motoru hangi hızın uygulanacağını sınıf adından okur.
 - **Mesafe bilgisi yoktur.** Karar düğümü "yakın mı" sorusunu kutunun büyüklüğünden ve konumundan çıkarır.
 - Yaya için model sadece "yaya var" der. Pistin kenarında yürüyen insanlar da yaya olarak görülebilir.
 

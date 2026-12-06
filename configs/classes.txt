@@ -5,7 +5,8 @@ pedestrian
 sign_parking
 sign_pedestrian_crossing
 sign_road_work
-sign_speed_limit
+sign_speed_20
+sign_speed_30
 sign_stop
 sign_turn_left
 sign_turn_right
