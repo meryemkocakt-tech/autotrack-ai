@@ -53,7 +53,7 @@ pid:
 # Esma: hiz sinirlayici (src/control/speed_limiter_node.py)
 # ---------------------------------------------------------------------------
 speed_limiter:
-  max_speed: 0.22         # m/s; 6 Aralik: 17:11 tam tur bu sinirla (virajlar)
+  max_speed: 0.6          # m/s
   # Virajda yavaslama (FR-19, src/control/curve_speed.py). Canli ayar:
   #   ros2 param set /speed_limiter_node curve_min_speed 0.15
   curve_enabled: true
