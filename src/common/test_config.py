@@ -37,7 +37,7 @@ class TestAyarDosyasi(unittest.TestCase):
     def test_03_pid_ayarlari_tam(self):
         self.assertEqual(set(self.cfg["pid"]),
                          {"Kp", "Ki", "Kd", "max_steering", "filter_window",
-                          "hold_lost", "d_jump", "d_tau", "d_max"})
+                          "hold_lost", "d_jump", "d_tau", "d_max", "tek_cizgi_tut"})
 
     def test_04_hiz_siniri_guvenli(self):
         self.assertLessEqual(self.cfg["speed_limiter"]["max_speed"], 0.87)

@@ -23,9 +23,19 @@ class PIDController:
       - d_tau (s): türevi alçak geçiren süzgeçten geçir (gürültülü kareler direksiyonu
         sallamasın). 0 = süzgeç yok.
       - d_max (rad): türev teriminin direksiyona katkısı en fazla bu kadar.
+
+    Tek çizgide yön tutma (6 Aralık pist, 16:35 kaydı 18,2-18,8 sn): sağa dönen ilk
+    virajda direksiyon -0,15 iken çizgi sayısı 2 -> 1 düştü, şerit kodu yanlış çizgiyi
+    alıp yanal ölçüm -0,16'dan -0,31'e zıpladı ve direksiyon +0,19'a (sola) döndü;
+    0,4 sn sonra şerit kayboldu. Varsayılan kapalı:
+      - tek_cizgi_tut (s): çizgi sayısı 1 iken yeni komut son komutun TERS yönündeyse
+        (ve son komut en az tek_cizgi_min rad ise) son komut bu kadar süre tutulur.
+        Aynı yöndeki komutlar ve 2 çizgi her zaman aynen geçer. 0 = kapalı.
+      - tek_cizgi_min (rad): bundan küçük son komutlar tutulmaz (düzde küçük düzeltmeler).
     """
     def __init__(self, Kp=1.5, Ki=0.05, Kd=0.3, max_steering=0.34, filter_window=3,
-                 i_max=0.1, hold_lost=0.0, d_jump=None, d_tau=0.0, d_max=None):
+                 i_max=0.1, hold_lost=0.0, d_jump=None, d_tau=0.0, d_max=None,
+                 tek_cizgi_tut=0.0, tek_cizgi_min=0.10):
         self.Kp = Kp
         self.Ki = Ki
         self.Kd = Kd
@@ -35,6 +45,9 @@ class PIDController:
         self.d_jump = d_jump
         self.d_tau = d_tau
         self.d_max = d_max
+        self.tek_cizgi_tut = tek_cizgi_tut
+        self.tek_cizgi_min = tek_cizgi_min
+        self.tek_since = None
 
         self.integral = 0.0
         self.prev_error = 0.0
@@ -54,6 +67,7 @@ class PIDController:
         self.d_filtered = 0.0
         self.last_output = 0.0
         self.lost_since = None
+        self.tek_since = None
         self.error_buffer.clear()
 
     @staticmethod
@@ -155,8 +169,27 @@ class PIDController:
         else:
             output = raw_output
 
+        output = self._tek_cizgi(output, cizgi_sayisi, current_time)
+
         self.prev_error = filtered_error
         self.last_time = current_time
         self.last_output = output
 
+        return output
+
+    def _tek_cizgi(self, output: float, cizgi_sayisi: int, t: float) -> float:
+        """tek_cizgi_tut açıksa: 1 çizgide son komutun tersine dönme, süre dolana kadar tut."""
+        hold = self._num(self.tek_cizgi_tut)
+        last = self.last_output
+        min_cmd = self._num(self.tek_cizgi_min)
+        if min_cmd is None:
+            min_cmd = 0.0
+        if (hold is None or hold <= 0 or cizgi_sayisi != 1 or self.last_time is None
+                or abs(last) < min_cmd or output * last >= 0.0):
+            self.tek_since = None
+            return output
+        if self.tek_since is None:
+            self.tek_since = t
+        if t - self.tek_since <= hold:
+            return last
         return output
