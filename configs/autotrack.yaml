@@ -143,7 +143,7 @@ decision_core:
   HEADING_GAIN: 0.15      # Esma: PID hatasi = yanal + HEADING_GAIN x aci (m/rad). 25 Kasim sim: 0 ile sag
   # 1 Aralik pist (Meryem Nur): keskin virajda aci agirligi artar, duzde HEADING_GAIN gecerli.
   # 0,6 / 0,20 / 0,35 viraj cikisinda zikzak yapti; 0,45 / 0,25 / 0,40 + suzgecle iki viraj gecti.
-  VIRAJ_GAIN: 0.45         # virajda aci agirligi (0 = kapali)
+  VIRAJ_GAIN: 0.0         # virajda aci agirligi (0 = kapali)
   VIRAJ_ACI_BAS: 0.20      # rad: ortalama aci bunu gecince kazanc artmaya baslar (3 Aralik: 0,25 -> 0,20, ilk virajda direksiyon gec kaliyordu)
   VIRAJ_ACI_TAM: 0.35      # rad: bu acida kazanc VIRAJ_GAIN olur (3 Aralik: 0,40 -> 0,35)
   VIRAJ_SUZGEC: 0.25       # aci ortalamasi (20 Hz'de ~0,3 sn); 1 = suzgec yok
@@ -183,7 +183,7 @@ lane:
   parlaklik_esik: 28       # bant secilmiyorsa (karanlik) dusur, leke seciliyorsa artir
   unut_kare: 15            # bu kadar kare serit yoksa takip unutulur (~1 sn)
   orta_yasak_cm: 12.0      # 26 Kasim: aracin tam onunde (+-12 cm) baslayan "cizgi" tavan lambasi parlamasi
-  bozuk_esik: 4.0          # % koyu alan: bozuk yol 1 m'de %11; normal pist en cok %3
+  bozuk_esik: 101.0          # % koyu alan: bozuk yol 1 m'de %11; normal pist en cok %3
 obstacle:
   yan_taraf: sag           # yan serit pistte SAGDA (decision.AVOID_SIDE ile ayni)
   serit_en_m: 0.64         # yan serit 62,5 / normal 65,5 cm
