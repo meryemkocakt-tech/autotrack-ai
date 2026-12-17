@@ -12,7 +12,8 @@ names:
   4: sign_parking
   5: sign_pedestrian_crossing
   6: sign_road_work
-  7: sign_speed_limit
-  8: sign_stop
-  9: sign_turn_left
-  10: sign_turn_right
+  7: sign_speed_20
+  8: sign_speed_30
+  9: sign_stop
+  10: sign_turn_left
+  11: sign_turn_right
