@@ -61,6 +61,21 @@ speed_limiter:
   curve_steer_full: 0.26  # rad: sag direksiyon siniri; burada hiz curve_min_speed
   curve_min_speed: 0.25   # m/s (3 Aralik: 0,20 = 923 erpm, motorun kalkis sinirinda; 0,25 = 0,44 m/s olculdu)   # m/s
   curve_accel: 0.30       # m/s^2: viraj cikisinda hizlanma
+  # Kopru cikis/inis (FR-04, Esma, src/control/kopru.py). ZED2 IMU egimi ile.
+  # Arac DUZ zeminde baslatilmali (acilista egim sifirlanir). Egimi gormek:
+  #   ros2 topic echo /autotrack/kopru_egim   (derece, + burun yukari)
+  # Canli ayar: ros2 param set /speed_limiter_node kopru_cikis_min_hiz 0.40
+  kopru_enabled: true
+  kopru_imu_topic: /zed2/zed_node/imu/data  # 30 Kas: ros2 topic list | grep imu ile dogrula
+  kopru_topic: /autotrack/kopru             # std_msgs/Bool: True = rampadayiz (LiDAR rampayi engel sanmasin)
+  kopru_egim_topic: /autotrack/kopru_egim   # std_msgs/Float32, derece
+  kopru_giris_derece: 4.0   # bu egimin ustu kopru
+  kopru_cikis_derece: 2.0   # bu egimin alti duz (histerezis)
+  kopru_bekle_s: 0.3        # duze indikten sonra bu kadar daha kopru modu
+  kopru_cikis_min_hiz: 0.35 # m/s: rampada stop etmesin / geri kacmasin (30 Kas joystick ile olc)
+  kopru_cikis_max_hiz: 0.45 # m/s
+  kopru_inis_max_hiz: 0.25  # m/s: kontrollu inis
+  kopru_isaret: 1.0         # burun yukarida egim eksi cikiyorsa -1 yap
 
 # ---------------------------------------------------------------------------
 # Esma: joystick tuslari (ros2 topic echo /joy ile kontrol edilecek)

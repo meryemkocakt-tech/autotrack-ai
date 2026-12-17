@@ -8,12 +8,16 @@ import rclpy
 from rclpy.node import Node
 from rcl_interfaces.msg import SetParametersResult
 from ackermann_msgs.msg import AckermannDriveStamped
+from sensor_msgs.msg import Imu
+from std_msgs.msg import Bool, Float32
+from rclpy.qos import qos_profile_sensor_data
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'common'))
 from autotrack_config import load_config  # noqa: E402  (configs/autotrack.yaml, NFR-06)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from curve_speed import CurveSpeed, DEFAULTS as CURVE_DEFAULTS  # noqa: E402  (FR-19, ayni klasor)
 from speed_limiter_core import limit_command, parse_max_speed  # noqa: E402
+from kopru import Kopru, egim_derece, DEFAULTS as KOPRU_DEFAULTS, DUZ  # noqa: E402  (FR-04)
 
 DRIVE_RAW_SILENT_S = 2.0   # bu kadar sn /drive_raw gelmezse uyari yaz (24 Kasim: speed_out bos)
 
@@ -25,6 +29,10 @@ CURVE_PARAMS = {
     'curve_min_speed': 'min_speed',
     'curve_accel': 'accel',
 }
+
+# ROS parametresi -> Kopru ayari (canli: ros2 param set /speed_limiter_node kopru_cikis_min_hiz 0.4)
+KOPRU_PARAMS = {'kopru_' + k: k for k in KOPRU_DEFAULTS}
+
 
 class SpeedLimiterNode(Node):
     """
@@ -53,6 +61,22 @@ class SpeedLimiterNode(Node):
             default = bool(default) if key == 'enabled' else float(default)
             self.declare_parameter(ros_name, default)
         self._apply_curve_params({n: self.get_parameter(n).value for n in CURVE_PARAMS})
+
+        # Kopru cikis/inis (FR-04): ZED2 IMU egimi -> rampada hiz (kopru.py)
+        self.kopru = Kopru()
+        for ros_name, key in KOPRU_PARAMS.items():
+            default = curve_cfg.get(ros_name, KOPRU_DEFAULTS[key])
+            default = bool(default) if key == 'enabled' else type(KOPRU_DEFAULTS[key])(default)
+            self.declare_parameter(ros_name, default)
+        self.kopru.set_params(**{KOPRU_PARAMS[n]: self.get_parameter(n).value for n in KOPRU_PARAMS})
+        imu_topic = curve_cfg.get('kopru_imu_topic', '/zed2/zed_node/imu/data')
+        self.create_subscription(Imu, imu_topic, self._imu_cb, qos_profile_sensor_data)
+        self.kopru_pub = self.create_publisher(
+            Bool, curve_cfg.get('kopru_topic', '/autotrack/kopru'), 10)      # True: rampadayiz
+        self.egim_pub = self.create_publisher(
+            Float32, curve_cfg.get('kopru_egim_topic', '/autotrack/kopru_egim'), 10)  # derece
+        self.kopru_son = DUZ
+        self.n_imu = 0
         self.add_on_set_parameters_callback(self._on_params)
 
         # Ham otonom komutu dinle
@@ -85,6 +109,35 @@ class SpeedLimiterNode(Node):
             'Virajda yavaslama: %s, direksiyon %.2f-%.2f rad -> en az %.2f m/s, hizlanma %.2f m/s2'
             % ('acik' if c['enabled'] else 'kapali', c['steer_start'], c['steer_full'],
                c['min_speed'], c['accel']))
+        k = self.kopru.p
+        self.get_logger().info(
+            'Kopru (FR-04): %s, IMU %s, giris %.1f derece, cikis hizi %.2f-%.2f, inis en fazla %.2f m/s'
+            % ('acik' if k['enabled'] else 'kapali', imu_topic, k['giris_derece'],
+               k['cikis_min_hiz'], k['cikis_max_hiz'], k['inis_max_hiz']))
+
+    def _imu_cb(self, msg):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        o = msg.orientation
+        try:
+            hazir_once = self.kopru.hazir
+            durum = self.kopru.imu(egim_derece(o.x, o.y, o.z, o.w), now)
+        except Exception:   # noqa: BLE001  IMU hatasi suruse karismasin
+            if self.n_imu < 3:
+                self.get_logger().error('IMU okunamadi:\n%s' % traceback.format_exc())
+            self.n_imu += 1
+            return
+        self.n_imu += 1
+        if self.n_imu == 1:
+            self.get_logger().info('Ilk IMU olcumu geldi. Arac DUZ zeminde olmali (egim sifirlaniyor).')
+        if not hazir_once and self.kopru.hazir:
+            self.get_logger().info('Kopru: acilis egimi %.1f derece duz kabul edildi' % self.kopru.sifir)
+        if self.n_imu % 5 == 0:
+            self.egim_pub.publish(Float32(data=float(self.kopru.egim)))
+            self.kopru_pub.publish(Bool(data=durum != DUZ))
+        if durum != self.kopru_son:
+            self.get_logger().info('Kopru: %s -> %s (egim %.1f derece)'
+                                   % (self.kopru_son, durum, self.kopru.egim))
+            self.kopru_son = durum
 
     def _apply_curve_params(self, values):
         return self.curve.set_params(**{CURVE_PARAMS[n]: v for n, v in values.items()
@@ -92,6 +145,14 @@ class SpeedLimiterNode(Node):
 
     def _on_params(self, params):
         changes = {p.name: p.value for p in params if p.name in CURVE_PARAMS}
+        kopru = {KOPRU_PARAMS[p.name]: p.value for p in params if p.name in KOPRU_PARAMS}
+        if kopru:
+            eski = dict(self.kopru.p)
+            try:
+                self.kopru.set_params(**kopru)
+            except (KeyError, ValueError) as e:
+                self.kopru.p = eski
+                return SetParametersResult(successful=False, reason='kopru ayari gecersiz: %s' % e)
         if 'max_speed' in [p.name for p in params]:
             v = [p.value for p in params if p.name == 'max_speed'][0]
             value, warn = parse_max_speed(v, self.max_speed)
@@ -126,7 +187,8 @@ class SpeedLimiterNode(Node):
         try:
             # Gecersiz deger -> 0, +-max_speed kirpma, virajda yavaslama (FR-19)
             speed, steering, warn = limit_command(
-                msg.drive.speed, msg.drive.steering_angle, self.max_speed, self.curve, self.last_in)
+                msg.drive.speed, msg.drive.steering_angle, self.max_speed, self.curve, self.last_in,
+                kopru=self.kopru)
             if warn:
                 self.get_logger().warn(warn)
         except Exception:   # noqa: BLE001  dugum cokmesin; araci durdur ve sebebi yaz
