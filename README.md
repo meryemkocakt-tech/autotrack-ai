@@ -4,11 +4,10 @@ Software for a small-scale autonomous vehicle built on the OpenZeka Jetson AGX O
 
 Semester project by a team of four, Istanbul Kültür University, Computer Engineering, Fall 2026.
 
-<p align="center">
-  <img src="docs/media/car-track.gif" alt="The car driving autonomously on the test track" height="420">
-  &nbsp;
-  <img src="docs/media/ds-screenshot.png" alt="Driver Station: stop sign detected, car waiting" height="420">
-</p>
+<table align="center"><tr>
+<td><img src="docs/media/car-track.gif" alt="The car driving autonomously on the test track" width="200"></td>
+<td><img src="docs/media/ds-screenshot.png" alt="Driver Station: stop sign detected, car waiting" width="560"></td>
+</tr></table>
 <p align="center"><em>Left: the car on the test track. Right: the <a href="https://github.com/meryemkocakt-tech/driver-station">Driver Station</a> app as the car stops for a stop sign.</em></p>
 
 ## Highlights
