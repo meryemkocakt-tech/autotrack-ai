@@ -34,7 +34,7 @@ telemetry_node: records every run to CSV
 | Control | `src/control/` | PID steering, speed limiter |
 | Telemetry | `src/telemetry/` | CSV log of every run |
 | Driver Station bridge | `src/bridge/` | ROS ↔ HTTP bridge for the desktop app |
-| Driver Station | `driver_station/` | Electron app: enable/disable, live camera, decision reasons, battery, run logs |
+| Driver Station | `driver_station/` | Electron app: enable/disable, live camera, decision reasons, battery, run logs. Also available as a standalone repo: [driver-station](https://github.com/meryemkocakt-tech/driver-station) |
 
 Topic and message formats: [`docs/interfaces.md`](docs/interfaces.md). Hardware, calibration and track-day procedure: [`docs/hardware.md`](docs/hardware.md).
 
