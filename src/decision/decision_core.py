@@ -28,6 +28,7 @@ Guvenlik kurallari:
   - Manuel modda /drive_raw'a hic komut yazilmaz; joystick oncelik secicide zaten onde.
 """
 
+import dataclasses
 import math
 import os
 import sys
@@ -220,6 +221,10 @@ class DecisionCore:
         if self.park_plan is not None:
             self.park_plan.on_odom(t, speed_mps)
 
+    def on_pose(self, t: float, x: float, y: float, yaw: float) -> None:
+        """ZED gorsel odometri konumu (bozuk yol gecisi olcum icin kullanir, 3 Aralik)."""
+        self.bozuk_yol.on_pose(t, x, y, yaw)
+
     def _moving(self, t: float) -> bool:
         """PID integrali biriksin mi: arac hareket ediyorsa ya da hizi bilinmiyorsa evet."""
         if self.odom is None or t - self.odom[0] > self.p["ODOM_TIMEOUT"]:
@@ -405,6 +410,13 @@ class DecisionCore:
                 reasons = [gecis] + reasons
                 if normal:
                     state = AVOID_OBSTACLE  # lane_node bunu gorunce serit degisimi moduna gecer
+            # Gecis yeni bittiyse kisa sure yavas git (3 Aralik: seritten cikislar hep
+            # gecisten hemen sonraki ilk virajdaydi).
+            yavas = self.fsm.p.get("SPEED_SLOW")
+            if (gecis is None and normal and self.bozuk_yol.yavas_kal(t) and _ok(yavas)
+                    and decision.speed and decision.speed > yavas):
+                decision = dataclasses.replace(decision, speed=float(yavas))
+                reasons = reasons + ["bozuk yol sonrasi yavas"]
 
         # Manuel: komut yazma, joystick suruyor.
         if state == MANUAL_OVERRIDE:
