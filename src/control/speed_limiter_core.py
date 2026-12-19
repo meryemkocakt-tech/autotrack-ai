@@ -25,12 +25,14 @@ def parse_max_speed(value, fallback=0.6):
     return v, None
 
 
-def limit_command(speed, steering, max_speed, curve=None, now=None):
+def limit_command(speed, steering, max_speed, curve=None, now=None, kopru=None):
     """(hiz, direksiyon) -> sinirlanmis (hiz, direksiyon).
 
     - NaN/sonsuz hiz ya da direksiyon 0 olur (guvenli taraf).
     - Hiz +-max_speed araligina kirpilir.
     - curve (CurveSpeed) verilirse virajda yavaslatir; hizi asla artirmaz.
+    - kopru (kopru.Kopru) verilirse rampada hizi ayarlar (FR-04); max_speed'i asmaz,
+      hiz <= 0 (DUR) komutuna dokunmaz.
     """
     warn = None
     try:
@@ -48,4 +50,6 @@ def limit_command(speed, steering, max_speed, curve=None, now=None):
     speed = max(-max_speed, min(max_speed, speed))
     if curve is not None and now is not None:
         speed = float(curve.apply(speed, steering, now))
+    if kopru is not None and now is not None:
+        speed = float(kopru.uygula(speed, now, max_speed))
     return speed, steering, warn

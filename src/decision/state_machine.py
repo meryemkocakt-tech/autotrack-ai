@@ -140,7 +140,11 @@ PARAMS = {
 # Meryem Betul'un sinif adlari (configs/classes.txt). Ada gore kontrol ediyoruz.
 SIGN_STOP = "sign_stop"
 SIGN_CROSSING = "sign_pedestrian_crossing"
-SIGN_SPEED = "sign_speed_limit"
+SIGN_SPEED = "sign_speed_limit"     # eski modeller (stage3 ve oncesi)
+# Stage4 modeli (Betul, PR #65) hiz levhasini ikiye ayirdi: 20 = yavasla, 30 = normal hiza don
+SIGN_SPEED_20 = "sign_speed_20"
+SIGN_SPEED_30 = "sign_speed_30"
+SPEED_SIGNS = (SIGN_SPEED, SIGN_SPEED_20, SIGN_SPEED_30)
 LIGHT_RED = "light_red"
 LIGHT_YELLOW = "light_yellow"
 LIGHT_GREEN = "light_green"
@@ -349,8 +353,11 @@ class DecisionFSM:
                 self.light_stop = False
             elif d.cls == SIGN_CROSSING and self._close(d, "CLOSE_H_CROSSING_SIGN"):
                 self.crossing_until = t + p["CROSSING_SLOW_HOLD"]
-            elif d.cls == SIGN_SPEED and self._close(d, "CLOSE_H_SPEED_SIGN"):
-                self.speed_limit_until = t + p["SPEED_LIMIT_HOLD"]
+            elif d.cls in SPEED_SIGNS and self._close(d, "CLOSE_H_SPEED_SIGN"):
+                if d.cls == SIGN_SPEED_30:
+                    self.speed_limit_until = -1.0      # 30: sinir kalkti, normal hiz
+                else:
+                    self.speed_limit_until = t + p["SPEED_LIMIT_HOLD"]
             elif (d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT) and p["ENABLE_TURNS"]
                   and self._close(d, "CLOSE_H_TURN_SIGN")):
                 if self.turn_until <= t:                      # donerken yeni levha alma
@@ -379,6 +386,7 @@ class DecisionFSM:
     _CLOSE_KEY = {
         SIGN_STOP: "CLOSE_H_STOP_SIGN", LIGHT_RED: "CLOSE_H_LIGHT", LIGHT_YELLOW: "CLOSE_H_LIGHT",
         LIGHT_GREEN: None, SIGN_CROSSING: "CLOSE_H_CROSSING_SIGN", SIGN_SPEED: "CLOSE_H_SPEED_SIGN",
+        SIGN_SPEED_20: "CLOSE_H_SPEED_SIGN", SIGN_SPEED_30: "CLOSE_H_SPEED_SIGN",
         SIGN_TURN_LEFT: "CLOSE_H_TURN_SIGN", SIGN_TURN_RIGHT: "CLOSE_H_TURN_SIGN",
         SIGN_PARKING: "CLOSE_H_PARK_SIGN", SIGN_ROAD_WORK: "CLOSE_H_ROAD_WORK_SIGN",
         PEDESTRIAN: "CLOSE_H_PEDESTRIAN",
@@ -420,8 +428,10 @@ class DecisionFSM:
             return out("react", "yesil isik: devam")
         if d.cls == SIGN_CROSSING:
             return out("react", "yaya gecidi: yavasla")
-        if d.cls == SIGN_SPEED:
-            return out("react", "hiz siniri: yavasla")
+        if d.cls == SIGN_SPEED_30:
+            return out("react", "hiz siniri 30: normal hiz")
+        if d.cls in (SIGN_SPEED, SIGN_SPEED_20):
+            return out("react", "hiz siniri 20: yavasla")
         if d.cls in (SIGN_TURN_LEFT, SIGN_TURN_RIGHT):
             if not self.p["ENABLE_TURNS"]:
                 return out("ignored", "pistte kavsak yok, donus levhasi yok sayildi")
@@ -549,7 +559,7 @@ class DecisionFSM:
         if t < self.crossing_until:
             slow_reasons.append("yaya gecidi levhasi")
         if t < self.speed_limit_until:
-            slow_reasons.append("hiz siniri levhasi")
+            slow_reasons.append("hiz siniri 20")
         if lane_lost_for >= p["LANE_LOST_SLOW"]:
             slow_reasons.append("serit kayip (%.1f sn)" % lane_lost_for)
         if t < self.damage_until:

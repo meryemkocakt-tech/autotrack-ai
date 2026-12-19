@@ -208,6 +208,26 @@ class TestLevhaVeYaya(unittest.TestCase):
         self.assertEqual(step(fsm, 10.0).state, SLOW_DOWN)
         self.assertEqual(step(fsm, 11.5).state, DRIVE)
 
+    def test_17b_hiz_20_levhasi_yavaslatir(self):
+        fsm = started_fsm()
+        k = step(fsm, 1.0, detections=[det("sign_speed_20", 120)])
+        self.assertEqual((k.state, k.speed), (SLOW_DOWN, 0.25))
+        self.assertIn("hiz siniri 20", k.reasons)
+
+    def test_17c_hiz_30_levhasi_siniri_kaldirir(self):
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, detections=[det("sign_speed_20", 120)]).state, SLOW_DOWN)
+        self.assertEqual(step(fsm, 3.0, detections=[det("sign_speed_30", 120)]).state, DRIVE)
+        self.assertEqual(step(fsm, 4.0).state, DRIVE)
+
+    def test_17d_hiz_30_tek_basina_bir_sey_degistirmez(self):
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, detections=[det("sign_speed_30", 120)]).state, DRIVE)
+
+    def test_17e_uzak_hiz_20_levhasi_beklenir(self):
+        fsm = started_fsm()
+        self.assertEqual(step(fsm, 1.0, detections=[det("sign_speed_20", 20)]).state, DRIVE)
+
     def test_18_henuz_kurali_olmayan_sinif_sorun_cikarmaz(self):
         fsm = started_fsm()
         k = step(fsm, 1.0, detections=[det("sign_bilinmeyen", 150)])
