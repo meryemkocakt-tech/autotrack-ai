@@ -147,6 +147,7 @@ class DecisionCore:
         self.fsm = fsm or DecisionFSM()
         self.bozuk_yol = bozuk_yol or BozukYolGecisi()
         self.park_plan = None       # PARK_PLANLI: parkta planli yol (BozukYolGecisi kopyasi)
+        self.poz = None             # son ZED konumu (t, x, y, yaw); planli park baslarken verilir
         self.p = dict(CORE_PARAMS)
         if params:
             self.p.update(params)
@@ -224,6 +225,9 @@ class DecisionCore:
     def on_pose(self, t: float, x: float, y: float, yaw: float) -> None:
         """ZED gorsel odometri konumu (bozuk yol gecisi olcum icin kullanir, 3 Aralik)."""
         self.bozuk_yol.on_pose(t, x, y, yaw)
+        self.poz = (t, x, y, yaw)
+        if self.park_plan is not None:
+            self.park_plan.on_pose(t, x, y, yaw)      # planli park da ZED ile olcer
 
     def _moving(self, t: float) -> bool:
         """PID integrali biriksin mi: arac hareket ediyorsa ya da hizi bilinmiyorsa evet."""
@@ -513,6 +517,8 @@ class DecisionCore:
         })
         if self.odom is not None:
             plan.on_odom(self.odom[0], self.odom[1])
+        if self.poz is not None and hasattr(plan, "on_pose"):
+            plan.on_pose(*self.poz)             # ZED varsa S'i olcerek yap (Sevval #64)
         plan.on_road_damage(t, True)            # tetik: park baslasin
         plan.adim(t, True, True)
         self.park_plan = plan
